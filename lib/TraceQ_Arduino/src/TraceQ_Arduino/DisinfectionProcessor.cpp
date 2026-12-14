@@ -10,6 +10,8 @@ void DisinfectionProcessor::DisinfectionProcess(
     //  2차·알람·횟수가 조용히 사라졌다(15차 III-C P1 · 같은 기기라 Other Machine 관문도 안 선다). 표시가 사라지는 것은
     //  새 1차 시작(욕조 재운용 · 재시작 창(2초) 안 1차 재시작 포함)과 재부팅뿐(사장님 B2: 액교환 중 새 스코프 끼어들기 없음).
     expire_write_error();   // 만료된 이동 실패 표지는 접촉마다 실제로 지운다(18차 — millis 한 바퀴 뒤 되살아남 방지)
+    printer.Info(0, 2, F("       "));   // 앞 접촉의 그룹 표시를 지운다 — 그 7칸만(다른 문구는 제 줄을 스스로 지운다)
+    int8_t shownGroup = 0;              // 이번 접촉이 시작이고 동시소독이면 1·2
     const int8_t valid = is_valid(recordOption, managerOption, printer);
     if (valid <= 0) return;
     if (!mCachedProcess.WashingStatus)
@@ -199,6 +201,7 @@ void DisinfectionProcessor::DisinfectionProcess(
             return;
         }
         consume_disposability();   // 일회성 담당자는 커밋된 시작에만 쓰인다
+        if (disinfectionOption.GetSimultaneousDisinfectionSlot() >= 2) shownGroup = isGuest ? 2 : 1;
         // ★[16차] 재시작인데 RAM 이 이 스코프를 몰랐다 = 앞 시도의 커밋은 닿았는데 확인 읽기가 끊겨 커밋 뒤 부수효과(횟수·슬롯·
         //  알람)를 건너뛴 것 → 그 소독의 횟수를 여기서 올린다(guest 제외). 8·10차 판정은 "재접촉 = 종료" 전제라 횟수 −1(과소)을
         //  감수했는데, 창 안 재접촉은 재시작이 되어 리더가 알 수 있다. 창은 10-09 부터 2초 — 찢긴 커밋 뒤 재접촉이 창 안에 드는 것은
@@ -225,6 +228,9 @@ void DisinfectionProcessor::DisinfectionProcess(
         printer.CustomWarning(0, 2, 400, 2, F("No Patient Info"));
     else
         util_buzzer();
+
+    // 태그에 적은 그룹 번호를 3행에 남긴다(사장님 12-15) — 위 경고들이 3행을 지우므로 맨 끝에.
+    if (shownGroup != 0) printer.Info(0, 2, shownGroup == 2 ? F("Group 2") : F("Group 1"));
 }
 
 // [5차 판정 · 재론 금지] 1.0 과 같은 설계라 둔다: ③ 태그의 소독 칸은 둘뿐 — 이동해 온 스코프는 다시 이동하지 않는다
