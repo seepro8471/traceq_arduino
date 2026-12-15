@@ -38,16 +38,20 @@ private:
     // 스코프 번호는 int16 이다 — uint8 로 받으면 5번과 261번이 같아지고,
     // 255번이 "빈 슬롯" 센티널과 구별되지 않는다 (1.0 승계 결함, 2.2.5).
     static constexpr int16_t kNoScope{-1};
+    static constexpr int8_t  kClockFollowMin{5};   // 시계가 맞는 소독기가 세척기를 따라가는 문턱(세척 시작이 이만큼 이상 늦을 때 · 사장님 12-15)
     bool is_host(int16_t n) const  { return mHostScopeNumber == n; }
     bool is_guest(int16_t n) const { return mGuestScopeNumber == n; }
     void set_host(int16_t n, const DateTime &now) { mHostScopeNumber = n; mStartTime = now; }
     void set_guest(int16_t n) { mGuestScopeNumber = n; mStartTime = DateTime{}; }
+    /// 동시소독 시간창(host 시작 ~ +분) 안인가 — guest 판정과 host 의 이른 종료가 같은 판정을 쓴다. 창이 비었으면(DateTime{}) 거짓.
+    bool in_window(const DateTime &now, int8_t minutes) const
+    { return now >= mStartTime && DefaultRtc::AddTimeSpan(mStartTime, minutes, 0) >= now; }
 
     /**
      * \brief 소독 시작 시각 보정.
      *
-     * 태그의 세척 시작 시각이 현재 시각보다 늦고 소독기 시계가 아직 안 맞춰졌으면(`IsUnsynced` —
-     * 맞춰진 시계는 PC 기준이라 따라가지 않는다) RTC가 초기화된 것으로 판단하고,
+     * 태그의 세척 시작 시각이 현재 시각보다 늦고 소독기 시계가 아직 안 맞춰졌으면(`IsUnsynced`),
+     * 또는 시계가 맞아도 세척 시작이 kClockFollowMin(5분) 이상 늦으면(사장님 12-15) RTC가 뒤처진 것으로 판단하고,
      * "세척 종료 시각 + 1분"으로 소독기 RTC를 복구한 뒤 그 시각을
      * 반환한다. RTC 자동 복구는 1.0과 동일하며, +1분(이동 시간 반영)은
      * 2026-08-09 사용자 확정 사양. (2.0 초기 재작성에서는 RTC 복구가 소실되고

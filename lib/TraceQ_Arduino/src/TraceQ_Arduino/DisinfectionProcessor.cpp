@@ -141,8 +141,9 @@ void DisinfectionProcessor::DisinfectionProcess(
             return;
         }
         bool ok;
+        const bool moving = mMovable && !isMoved;
         // [15차 사장님 A8 · 재론 금지] 액교환한 기기(mMovable)는 다른 기기에서 시작한 1차 스코프도 이동으로 받는다 — 회복 경로(t_gg1a S6)로 둔다.
-        if (mMovable && !isMoved)
+        if (moving)
         {
             ok = disinfector_move(deviceNumber, isMoved, rtc, startDt);
         }
@@ -166,8 +167,15 @@ void DisinfectionProcessor::DisinfectionProcess(
         clear_write_error(mCachedTag.Number);   // ★17차: 성공한 이동/종료 뒤엔 표지가 없어야 10초 안 되넣기가 2차 시작이 된다
         // ★자기 슬롯만 비운다 — 슬롯이 없는 스코프(다른 스코프에 host 를 넘겨준 뒤 끝나는 것)의 종료가
         //  현재 host 의 슬롯·시간창을 지우면, 그 창 안에 온 다음 스코프가 guest 가 아닌 host 로 기록됐다(5차 C P1-1).
+        // [사장님 12-15] host 가 창 안·소독 시간 전에 끝나면(첫 스코프를 한 번 더 댐) 창과 host 번호를 남긴다 — 닫으면 창 안의
+        //  둘째가 host(그룹 1)가 되어 한 배치가 2회로 세어졌다. host 번호를 남겨야 같은 스코프의 새 시작이 guest 가 안 된다.
+        //  소독 시간 조건: 딜레이를 소독 시간보다 길게 둔 기기에서 정상 종료가 창을 남겨 다음 배치가 묶이지(횟수 모자람) 않게.
+        const DateTime nowDt = rtc.GetCurrentDateTime();
+        const bool earlyHostEnd = simultaneously && !moving &&
+            in_window(nowDt, static_cast<int8_t>(disinfectionOption.GetSimultaneousDisinfectionDelay())) &&
+            DefaultRtc::AddTimeSpan(mStartTime, alarmOption.GetTimeSlot2(), 0) > nowDt;
         if (isGuest) mGuestScopeNumber = kNoScope;
-        else if (is_host(mCachedTag.Number)) { mHostScopeNumber = kNoScope; mStartTime = DateTime{}; }
+        else if (is_host(mCachedTag.Number) && !earlyHostEnd) { mHostScopeNumber = kNoScope; mStartTime = DateTime{}; }
         rtc.ClearAlarm(2);
     }
     else
@@ -181,17 +189,14 @@ void DisinfectionProcessor::DisinfectionProcess(
         }
         if (simultaneously)
         {
-            const auto deadline = DefaultRtc::AddTimeSpan(
-                mStartTime,
-                static_cast<int8_t>(disinfectionOption.GetSimultaneousDisinfectionDelay()), 0);
             // ★대입이어야 한다. 승격(|=)이면, 종료 터치 없이 회수된 guest 슬롯이
             //  남아 며칠 뒤 그 스코프를 단독 소독해도 계속 guest 로 판정되어
             //  소독 횟수가 오르지 않는다(액교환 주기 왜곡). 시간창 안에서만
             //  guest — 원래 의도대로 복원 (1.0 승계 결함, 2.2.5).
             // ★시간창은 host 시작 **뒤**만 — 시계를 뒤로 돌리면 지난 창이 되살아나, 단독 소독이 guest 로
             //  박히고 소독 횟수가 오르지 않아 그 소독이 액교환 주기에서 사라졌다(BB2 P2-3).
-            const auto nowDt = rtc.GetCurrentDateTime();
-            isGuest = (nowDt >= mStartTime && deadline >= nowDt);
+            isGuest = in_window(rtc.GetCurrentDateTime(),
+                                static_cast<int8_t>(disinfectionOption.GetSimultaneousDisinfectionDelay()));
         }
         // 커밋 전 실패는 성공으로 알리지 않는다 — host·알람 없이 재접촉을 유도.
         if (!disinfection_start(deviceNumber, isMoved, isGuest, isRestart,
@@ -338,7 +343,8 @@ bool DisinfectionProcessor::disinfection_start(
     //   다시 볼 조건: 같은 소독기에서 **동시소독 창 안에 그룹0001 행이 둘**인 대장.
     //   ★11차 정정: 그 패턴은 **이 결함만 만드는 것이 아니다** — 배치 도중 그 소독기가 **재부팅**되면 RAM 의
     //    host·시간창이 사라져 창 안 둘째 스코프가 host 가 된다(FF2 P3-2 실측). 패턴을 보면 원인을 둘로
-    //    나눠 봐야 한다(찢긴 커밋 / 재부팅). 게다가 "소독 20분" 전제도 설정값에 달렸다 — 동시소독 딜레이는
+    //    나눠 봐야 한다(찢긴 커밋 / 재부팅). 12-15 병원 자료의 흔한 원인은 셋째 — 첫 스코프를 한 번 더 댄 종료가
+    //    창을 닫은 것(이제 닫지 않는다 · 호출자 종료 갈래). 게다가 "소독 20분" 전제도 설정값에 달렸다 — 동시소독 딜레이는
     //    **최대 120분**까지 둘 수 있어(DisinfectionOption 의 constrain) 20분을 넘겨 둔 현장이면 정상 배치 둘도
     //    같은 패턴을 낸다.
     // [11차 판정 · 재론 금지] 슬롯 판정은 **스코프 번호**로만 한다(`is_host(mCachedTag.Number)`) — 번호가 같은
@@ -380,7 +386,10 @@ DateTime DisinfectionProcessor::get_adjuest_start_time(DateTime current, Default
     //  연결마다 시계를 맞추므로 기준이 둘이 됐고, 복구가 **PC 가 맞춘 시계를 되돌려** 둘이 번갈아 이겼다(BB2 P2-4).
     //  사장님 판정(09-27): **PC 를 우선**한다. 방전된 소독기는 PC 나 이 복구 둘 중 무엇으로든 살아나고,
     //  시계가 맞는 소독기는 세척기가 잘못 맞춰져 있어도 끌려가지 않는다.
-    if (startTime >= current && rtc.IsUnsynced())
+    // [사장님 12-15] 시계가 맞는 소독기도 세척 시작이 소독기 시각보다 **5분 이상** 늦으면 따라간다(5분 미만은 그대로).
+    const bool unsyncedLate = startTime >= current && rtc.IsUnsynced();
+    const bool farLate      = startTime >= DefaultRtc::AddTimeSpan(current, kClockFollowMin, 0);
+    if (unsyncedLate || farLate)
     {
         WashingRecord endRecord{};
         if (mScanner.Read(SECTOR3_WASHING_END, &endRecord, 10) != RfidResult::Ok)

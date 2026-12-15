@@ -331,8 +331,8 @@ int main()
         tlog("  Y1b 액교환 횟수 32766 → %d → %d\n", cc1, cc2);
         CHECK(cc1 == 32767 && cc2 == 32767, "Y1b(17차) 액교환 횟수도 32767 에서 포화(0 으로 돌지 않는다)");
         disinfectionOption.SetClearCount(0);
-        // ★7차 사장님 판정(PC 우선): 시계가 **맞는** 소독기는 앞선 세척기에 끌려가지 않는다.
-        //  (5차엔 반대로 "따라간다" 를 계약으로 박아 뒀다 — v2.2.21 부터 PC 가 연결마다 시계를 맞추므로 뒤집혔다)
+        // 7차 판정(PC 우선 — 시계가 맞으면 안 따라감)을 사장님 12-15 가 바꿨다: 시계가 맞아도 세척 시작이 5분 이상 늦으면 따라간다
+        //  (5분 미만은 그대로 · 경계는 t_clock5). 30분 앞선 세척기 → 세척 종료 + 1분.
         rtc_set(rel_date(10, 0, 0));
         fresh_scope(b, 0x95, 95);
         set_process(b, Process{1, 0, 1, 0, 1, false, 0, 0});
@@ -340,9 +340,9 @@ int main()
         set_record(b, SECTOR3_WASHING_END,   1, rel_date(10, 45, 0));
         touch(b);
         const DateTime n = rtc.GetCurrentDateTime();
-        tlog("  7차 판정 세척기 앞섬(시계 맞음): %02u:%02u\n", n.hour(), n.minute());
-        CHECK(n.hour() == 10 && n.minute() == 0,
-              "7차 판정 시계가 맞는 소독기는 앞선 세척기에 끌려가지 않는다(PC 우선)");
+        tlog("  12-15 세척기 30분 앞섬(시계 맞음): %02u:%02u\n", n.hour(), n.minute());
+        CHECK(n.hour() == 10 && n.minute() == 46,
+              "12-15 시계가 맞는 소독기도 5분 이상 앞선 세척기는 따라간다(세척 종료+1분)");
         // 반대쪽 — 방전된 소독기(시계가 출시일보다 앞)는 여전히 "세척 종료 + 1분" 으로 복구된다
         rtc_set(DateTime(2026, 1, 1, 0, 0, 30));
         fresh_scope(b, 0x97, 97);

@@ -183,7 +183,8 @@ int main()
               "C1b 사실: 소독기도 찢긴 재시작 뒤 창 밖 재접촉은 종료(성공음 · 3초짜리 기록 · 알람 해제 · 횟수 그대로)");
     }
 
-    // ── B5 뒷정리(재확인 · 성공한 이동 · 종료)는 host 슬롯과 시간창을 비운다 — 그 창 안에 온 **다른** 스코프가 새 배치의 host 다 ──
+    // ── B5 뒷정리(재확인 · 성공한 이동)는 host 슬롯과 시간창을 비운다 — 그 창 안에 온 **다른** 스코프가 새 배치의 host 다 ──
+    //  (종료는 12-15 부터 소독 시간 전이면 창을 남긴다 — 아래 k=2 · t_hostend)
     //  (자기 자신의 되넣기는 이제 새 시작이 묵은 슬롯을 버려서도 host 가 된다 — 17차 잠금 t_gg2m ⑫k 가 그것만 봐서 19차 뒤 헛것이 됐다)
     for (uint8_t k = 0; k < 3; ++k)                             // 0 = 찢긴 이동 뒤 재확인 · 1 = 성공한 이동 · 2 = 종료
     {
@@ -209,10 +210,12 @@ int main()
         sim_advance_ms(20000);
         logs_clear(); buzz_clear(); touch(b);                   // a 의 30분 창 안에 온 다른 스코프
         tlog("  B5[%u] 전제=%d → 다른 스코프: 그룹=%d 횟수 %d → %d\n", k, pre, grp(b, SECTOR14_DISINFECTION_DETAIL), c0, disinfectionOption.GetCount());
-        CHECK(pre && grp(b, SECTOR14_DISINFECTION_DETAIL) == 1 && disinfectionOption.GetCount() == c0 + 1,
+        // 종료(k=2)는 소독 시간(18분) 전이라 사장님 12-15 부터 창을 남긴다 → guest. 정상 종료가 창을 닫는 것은 t_hostend E5.
+        const int wantGrp = (k == 2) ? 2 : 1;
+        CHECK(pre && grp(b, SECTOR14_DISINFECTION_DETAIL) == wantGrp && disinfectionOption.GetCount() == c0 + (k == 2 ? 0 : 1),
               k == 0 ? "B5 재확인이 host 슬롯·시간창을 비운다 — 그 창 안의 다른 스코프는 host(그룹 1 · 횟수 +1)"
               : k == 1 ? "B5 성공한 이동도 같다 — 그 창 안의 다른 스코프는 host"
-                       : "B5 종료도 같다 — 끝난 배치의 창 안에 온 다른 스코프는 새 배치의 host");
+                       : "B5 소독 시간 전 종료(2분)는 창을 남긴다(12-15) — 그 창 안의 다른 스코프는 guest(그룹 2 · 횟수 그대로)");
     }
 
     // ── C1 사실(19차 정정): 세척 시작이 **성공한 뒤** 2초 안에 한 번 더 읽힌 접촉(재시작)이 어디서 끊기든, 창 밖 재접촉은 종료가 된다 ──
