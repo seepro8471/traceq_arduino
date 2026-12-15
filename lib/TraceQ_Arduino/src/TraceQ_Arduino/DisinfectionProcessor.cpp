@@ -287,7 +287,7 @@ bool DisinfectionProcessor::disinfection_start(
     }
     mCachedProcess = newProcess;
 
-    const auto current = get_adjuest_start_time(rtc.GetCurrentDateTime(), rtc, alarmOption.GetTimeSlot1());
+    const auto current = get_adjuest_start_time(rtc.GetCurrentDateTime(), rtc, alarmOption.GetTimeSlot1(), isGuest);
     if (current == DateTime{static_cast<uint32_t>(0)}) return false;   // [5차 판정 · 재론 금지] 호출자가 'Write Error' 로 알린다(실은 읽기) — 커밋 없음·조치 동일(다시 댐)
 
     // 방금 시계가 복구됐으면 미뤄 둔 교환일을 먼저 기록 — 이 스코프 태그에도 맞는 교환일이 들어가게.
@@ -369,7 +369,7 @@ bool DisinfectionProcessor::disinfection_end(bool isMoved, DisinfectionRecord &r
     return mScanner.Write(recBlk, &record, 10) == RfidResult::Ok;
 }
 
-DateTime DisinfectionProcessor::get_adjuest_start_time(DateTime current, DefaultRtc &rtc, int8_t washingMinutes)
+DateTime DisinfectionProcessor::get_adjuest_start_time(DateTime current, DefaultRtc &rtc, int8_t washingMinutes, bool isGuest)
 {
     WashingRecord record{};
     if (mScanner.Read(SECTOR2_WASHING_START, &record, 10) != RfidResult::Ok)
@@ -386,9 +386,12 @@ DateTime DisinfectionProcessor::get_adjuest_start_time(DateTime current, Default
     //  연결마다 시계를 맞추므로 기준이 둘이 됐고, 복구가 **PC 가 맞춘 시계를 되돌려** 둘이 번갈아 이겼다(BB2 P2-4).
     //  사장님 판정(09-27): **PC 를 우선**한다. 방전된 소독기는 PC 나 이 복구 둘 중 무엇으로든 살아나고,
     //  시계가 맞는 소독기는 세척기가 잘못 맞춰져 있어도 끌려가지 않는다.
-    // [사장님 12-15] 시계가 맞는 소독기도 세척 시작이 소독기 시각보다 **5분 이상** 늦으면 따라간다(5분 미만은 그대로).
+    // [사장님 12-15] 시계가 맞는 소독기도 세척 시작이 소독기 시각보다 **5분 이상 · 60분 이하**로 늦으면 따라간다.
+    //  동시소독의 둘째(guest)는 따라가지 않는다(다른 세척기 시계로 배치 도중 시계가 바뀌지 않게). 방전 복구는 둘째도 그대로.
     const bool unsyncedLate = startTime >= current && rtc.IsUnsynced();
-    const bool farLate      = startTime >= DefaultRtc::AddTimeSpan(current, kClockFollowMin, 0);
+    const bool farLate      = !isGuest &&
+                              startTime >= DefaultRtc::AddTimeSpan(current, kClockFollowMin, 0) &&
+                              startTime <= DefaultRtc::AddTimeSpan(current, kClockFollowMaxMin, 0);
     if (unsyncedLate || farLate)
     {
         WashingRecord endRecord{};
