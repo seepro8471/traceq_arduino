@@ -147,7 +147,7 @@ int main()
         memset(a.data[SECTOR2_WASHING_START], 0xFF, 10);
         touch(a);
         tlog("  C5 손상 시작기록 뒤 RTC 년=%u\n", rtc.GetCurrentDateTime().year());
-        // 동기된 시계에선 복구 갈래 자체가 안 돈다(`IsUnsynced` 관문) — 연도 잘림의 잠금은 t_ii13 N2(미동기 + 연도만 손상)
+        // 손상 시작 기록은 시계 판정 전에 버린다(시각 무효) — 연도 잘림의 잠금은 t_ii13 N2(미동기 + 연도만 손상)
         CHECK(rtc.GetCurrentDateTime().year() == TRACEQ_RELEASE_YEAR, "C ⑤ 동기된 소독기는 손상 시작 기록이 있어도 RTC 를 바꾸지 않는다(복구 갈래 미진입)");
     }
 

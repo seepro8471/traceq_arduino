@@ -38,7 +38,7 @@ private:
     // 스코프 번호는 int16 이다 — uint8 로 받으면 5번과 261번이 같아지고,
     // 255번이 "빈 슬롯" 센티널과 구별되지 않는다 (1.0 승계 결함, 2.2.5).
     static constexpr int16_t kNoScope{-1};
-    // 시계가 맞는 소독기가 세척기를 따라가는 범위 — 세척 시작이 5분 이상 · 60분 이하로 늦을 때(사장님 12-15)
+    // 시계가 맞는 소독기가 세척기를 따라가는 범위 — 세척 종료가 5분 이상 · 60분 이하로 늦을 때(사장님 12-15)
     static constexpr int8_t  kClockFollowMin{5};
     static constexpr int8_t  kClockFollowMaxMin{60};
     bool is_host(int16_t n) const  { return mHostScopeNumber == n; }
@@ -53,14 +53,14 @@ private:
      * \brief 소독 시작 시각 보정.
      *
      * 태그의 세척 시작 시각이 현재 시각보다 늦고 소독기 시계가 아직 안 맞춰졌으면(`IsUnsynced`),
-     * 또는 시계가 맞아도 세척 시작이 5분 이상 · 60분 이하로 늦으면(동시소독 둘째 제외 · 사장님 12-15) RTC가 뒤처진 것으로 판단하고,
+     * 또는 시계가 맞아도 세척 종료가 5분 이상 · 60분 이하로 늦으면(동시소독 둘째 제외 · 사장님 12-15) RTC가 뒤처진 것으로 판단하고,
      * "세척 종료 시각 + 1분"으로 소독기 RTC를 복구한 뒤 그 시각을
      * 반환한다. RTC 자동 복구는 1.0과 동일하며, +1분(이동 시간 반영)은
      * 2026-08-09 사용자 확정 사양. (2.0 초기 재작성에서는 RTC 복구가 소실되고
      * +3분 가산만 있었음.) 종료 기록이 0·지난 주기면 "세척 시작 + 설정된 세척 시간"
      * 으로 추정한다(2026-09-23 사용자 확정).
      *
-     * \return 보정된 시각. 태그 읽기 실패 시 DateTime{0} (호출측에서 중단).
+     * \return 보정된 시각. 세척 시작 읽기·방전 복구의 종료 읽기 실패 시 DateTime{0} (호출측에서 중단).
      */
     DateTime get_adjuest_start_time(DateTime current, DefaultRtc &rtc, int8_t washingMinutes, bool isGuest);
 

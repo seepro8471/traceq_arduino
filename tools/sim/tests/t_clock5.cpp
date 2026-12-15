@@ -1,4 +1,4 @@
-// 소독기 시계 따라가기(2.2.39~40 · 사장님 12-15): 시계가 기준일보다 앞(방전)이거나, 시계가 맞아도 세척 시작이
+// 소독기 시계 따라가기(2.2.39~41 · 사장님 12-15): 시계가 기준일보다 앞(방전)이고 세척 시작이 늦거나, 시계가 맞아도 세척 종료가
 //  소독기 시각보다 5분 이상 · 60분 이하로 늦으면 "세척 종료 + 1분" 으로 맞춘다. 동시소독 둘째는 안 따라간다(방전 복구는 한다).
 #include "common.h"
 
@@ -47,16 +47,16 @@ int main()
     rtc_set(T0);
     boot('D');
 
-    // ── K1 시계 맞음 · 세척 시작이 4분 59초 늦음 → 그대로 ──
+    // ── K1 시계 맞음 · 세척 종료가 4분 59초 늦음 → 그대로 ──
     dev_d();
-    { const DateTime ws = plus(T0, 299), we = plus(ws, 180); washed(a, 0x11, 11, ws, &we); }
+    { const DateTime we = plus(T0, 299), ws = plus(we, -180); washed(a, 0x11, 11, ws, &we); }
     rtc_set(T0); touch(a);
     tlog("  K1 소독 시작 - T0 = %ld초\n", (long)diff_s(start_of(a), T0));
     CHECK(diff_s(start_of(a), T0) == 0 && diff_s(rtc.GetCurrentDateTime(), T0) < 60, "K1 5분 미만(4:59)은 시계·시작 시각 그대로");
 
-    // ── K2 시계 맞음 · 정확히 5분 늦음 → 세척 종료 + 1분 ──
+    // ── K2 시계 맞음 · 세척 종료가 정확히 5분 늦음 → 세척 종료 + 1분 ──
     dev_d();
-    const DateTime ws2 = plus(T0, 300), we2 = plus(ws2, 180);
+    const DateTime we2 = plus(T0, 300), ws2 = plus(we2, -180);
     washed(a, 0x12, 12, ws2, &we2);
     rtc_set(T0); touch(a);
     tlog("  K2 소독 시작 - 세척 종료 = %ld초\n", (long)diff_s(start_of(a), we2));
@@ -103,16 +103,63 @@ int main()
     rtc_set(plus(T0, 60)); touch(a);
     CHECK(grp(a) == 1 && diff_s(start_of(a), we11) == 60, "K11 셋째(그룹 1)는 세척 종료 + 1분으로 따라간다");
 
-    // ── K8·K9 상한 1시간: 60분 늦음은 따라가고 60분 1초는 그대로 ──
+    // ── K8·K9 상한 1시간(세척 종료 기준): 60분 늦음은 따라가고 60분 1초는 그대로 ──
     dev_d();
-    const DateTime ws8 = plus(T0, 3600), we8 = plus(ws8, 180);
+    const DateTime we8 = plus(T0, 3600), ws8 = plus(we8, -180);
     washed(a, 0x1C, 22, ws8, &we8);
     rtc_set(T0); touch(a);
     CHECK(diff_s(start_of(a), we8) == 60, "K8 60분(상한 경계)은 따라간다");
     dev_d();
-    { const DateTime ws = plus(T0, 3601), we = plus(ws, 180); washed(a, 0x1D, 23, ws, &we); }
+    { const DateTime we = plus(T0, 3601), ws = plus(we, -180); washed(a, 0x1D, 23, ws, &we); }
     rtc_set(T0); touch(a);
     CHECK(diff_s(start_of(a), T0) == 0 && diff_s(rtc.GetCurrentDateTime(), T0) < 60, "K9 60분 1초는 시계·시작 시각 그대로");
+
+    // ── K12 세척 종료 기준(사장님 12-15): 보통 흐름(세척 5분 · 끝나고 2분 뒤 소독) · 세척기 10분 빠름 → 따라간다 ──
+    //  세척 시작은 3분만 늦어 2.2.40(세척 시작 기준)에선 안 따라갔다.
+    dev_d();
+    const DateTime ws12 = plus(T0, 180), we12 = plus(ws12, 300);
+    washed(a, 0x31, 41, ws12, &we12);
+    rtc_set(T0); touch(a);
+    tlog("  K12 소독 시작 - T0 = %ld초\n", (long)diff_s(start_of(a), T0));
+    CHECK(diff_s(start_of(a), we12) == 60, "K12 세척 시작은 3분 · 세척 종료는 8분 늦음 → 세척 종료 + 1분");
+
+    // ── K13 세척기 67분 빠름(세척 시작 60분 · 종료 65분 늦음) → 그대로(2.2.40 은 66분 옮겼다) ──
+    dev_d();
+    { const DateTime ws = plus(T0, 3600), we = plus(ws, 300); washed(a, 0x32, 42, ws, &we); }
+    rtc_set(T0); touch(a);
+    CHECK(diff_s(start_of(a), T0) == 0 && diff_s(rtc.GetCurrentDateTime(), T0) < 60, "K13 세척 종료가 60분 넘게 늦으면 그대로");
+
+    // ── K14 손상된 세척 종료(연도 범위 안 · 4년 뒤) → 시계가 그 날짜로 가지 않는다 ──
+    dev_d();
+    { const DateTime ws = plus(T0, 600), we(T0.year() + 4, T0.month(), T0.day(), 10, 13, 0); washed(a, 0x33, 43, ws, &we); }
+    rtc_set(T0); touch(a);
+    CHECK(get_process(a).Rewrite == 2 && diff_s(start_of(a), T0) == 0 && rtc.GetCurrentDateTime().year() == T0.year(),
+          "K14 4년 뒤로 깨진 세척 종료는 따라가지 않는다(시작은 기록)");
+
+    // ── K15 지난 주기의 세척 종료(세척 시작보다 앞) → 세척 시작 + 세척 시간(3분)으로 추정해 판정 ──
+    dev_d();
+    const DateTime ws15 = plus(T0, 240);
+    { const DateTime we = plus(T0, -3600); washed(a, 0x34, 44, ws15, &we); }
+    rtc_set(T0); touch(a);
+    CHECK(diff_s(start_of(a), ws15) == 4 * 60, "K15 지난 주기 종료는 버리고 세척 시작 + 3분 + 1분(추정 종료가 7분 늦음)");
+
+    // ── K16 시계 맞음 · 세척 종료 읽기 실패 → 시작은 그대로 기록(안 따라감 · Write Error 아님) ──
+    dev_d();
+    { const DateTime ws = plus(T0, 180), we = plus(ws, 300); washed(a, 0x35, 45, ws, &we); }
+    a.readErrBlock = SECTOR3_WASHING_END; a.readErrTimes = 255; a.readErrSkip = 0;
+    rtc_set(T0); logs_clear(); touch(a);
+    a.readErrBlock = -1; a.readErrTimes = 0;
+    CHECK(get_process(a).Rewrite == 2 && diff_s(start_of(a), T0) == 0 && !lcd_has("Write Error"),
+          "K16 시계가 맞으면 종료 읽기 실패가 시작을 막지 않는다");
+
+    // ── K17 방전 · 세척 종료 읽기 실패 → 지금처럼 시작하지 않는다(Write Error · 다시 대게) ──
+    dev_d();
+    const DateTime dead17(2026, 1, 1, 0, 0, 30);
+    { const DateTime ws = plus(dead17, 60), we = plus(ws, 180); washed(a, 0x36, 46, ws, &we); }
+    a.readErrBlock = SECTOR3_WASHING_END; a.readErrTimes = 255; a.readErrSkip = 0;
+    rtc_set(dead17); logs_clear(); touch(a);
+    a.readErrBlock = -1; a.readErrTimes = 0;
+    CHECK(get_process(a).Rewrite != 2 && lcd_has("Write Error") && rtc.IsUnsynced(), "K17 방전 복구의 종료 읽기 실패는 시작 안 함(지금과 같음)");
 
     // ── K10 방전 소독기는 둘째여도 복구한다(첫째의 세척기도 방전이라 시계가 못 살아난 경우) ──
     dev_d();

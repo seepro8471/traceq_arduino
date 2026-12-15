@@ -377,34 +377,24 @@ DateTime DisinfectionProcessor::get_adjuest_start_time(DateTime current, Default
 
     const auto startTime = DefaultRtc::ToDateTime(record.DateTime);
     if (!startTime.isValid()) return current;   // 손상 기록은 버린다 — 연도 0xFFFF 등은 DefaultRtc::ToDateTime 의 연도 관문이 무효로 만든다(RTC 2047 방지)
-    // 세척 시작 시각이 현재 시각보다 늦으면 소독기 RTC가 초기화된 것으로 판단,
-    // "세척 종료 시각 + 1분"으로 소독기 RTC를 복구하고 그 시각을 소독 시작
-    // 시각으로 쓴다. (+1분 = 세척기→소독기 이동 시간 반영, 2026-08-09 사용자 확정.
-    // 1.0은 세척 종료 시각 그대로였음 — 복구 동작 자체는 1.0과 동일)
-    // [7차 사장님 판정 · 재론 금지] 이 복구는 **시계가 아직 안 맞춰진 소독기에만** 듣는다(`IsUnsynced`).
-    //  5차엔 "동기된 소독기도 세척기를 따라간다(세척기가 유일한 운용 중 시각 기준)" 로 뒀는데, v2.2.21 부터 PC 가
-    //  연결마다 시계를 맞추므로 기준이 둘이 됐고, 복구가 **PC 가 맞춘 시계를 되돌려** 둘이 번갈아 이겼다(BB2 P2-4).
-    //  사장님 판정(09-27): **PC 를 우선**한다. 방전된 소독기는 PC 나 이 복구 둘 중 무엇으로든 살아나고,
-    //  시계가 맞는 소독기는 세척기가 잘못 맞춰져 있어도 끌려가지 않는다.
-    // [사장님 12-15] 시계가 맞는 소독기도 세척 시작이 소독기 시각보다 **5분 이상 · 60분 이하**로 늦으면 따라간다.
-    //  동시소독의 둘째(guest)는 따라가지 않는다(다른 세척기 시계로 배치 도중 시계가 바뀌지 않게). 방전 복구는 둘째도 그대로.
+    // 시계를 "세척 종료 + 1분" 으로 맞추는 경우는 둘(+1분 = 세척기→소독기 이동 시간 · 2026-08-09 확정):
+    //  ① 방전 복구 — 시계가 기준일 앞(`IsUnsynced`)이고 세척 시작이 소독기 시각보다 늦다(1.0 동일 · 둘째도).
+    //  ② [사장님 12-15] 시계가 맞아도 **세척 종료**가 소독기 시각보다 5분 이상 · 60분 이하로 늦다 — 둘째(guest)는 제외
+    //     (7차 "시계가 맞으면 안 따라감" 을 바꿈). 비교를 세척 시작으로 하면 세척 시간만큼 범위가 밀려 1시간 넘게 옮겼다.
     const bool unsyncedLate = startTime >= current && rtc.IsUnsynced();
-    const bool farLate      = !isGuest &&
-                              startTime >= DefaultRtc::AddTimeSpan(current, kClockFollowMin, 0) &&
-                              startTime <= DefaultRtc::AddTimeSpan(current, kClockFollowMaxMin, 0);
-    if (unsyncedLate || farLate)
-    {
-        WashingRecord endRecord{};
-        if (mScanner.Read(SECTOR3_WASHING_END, &endRecord, 10) != RfidResult::Ok)
-            return DateTime{static_cast<uint32_t>(0)};
-        // 종료 기록이 비었거나(0) 지난 주기면 "세척 시작 + 설정된 세척 시간" 으로 추정한다
-        // (사장님 09-23). 0 에 +1분 하면 unixtime 이 돌아 RTC 가 2043년에 굳는다.
-        auto base = DefaultRtc::ToDateTime(endRecord.DateTime);
-        if (!base.isValid() || base < startTime)
-            base = DefaultRtc::AddTimeSpan(startTime, washingMinutes, 0);
-        const auto endTime = DefaultRtc::AddTimeSpan(base, 1, 0);
-        rtc.SetDateTime(endTime);
-        return endTime;
-    }
-    return current;
+    if (!unsyncedLate && isGuest) return current;
+    WashingRecord endRecord{};
+    if (mScanner.Read(SECTOR3_WASHING_END, &endRecord, 10) != RfidResult::Ok)
+        return unsyncedLate ? DateTime{static_cast<uint32_t>(0)} : current;   // ②의 읽기 실패는 시작을 막지 않는다(안 따라감)
+    // 종료 기록이 비었거나(0) 지난 주기면 "세척 시작 + 설정된 세척 시간" 으로 추정한다
+    // (사장님 09-23). 0 에 +1분 하면 unixtime 이 돌아 RTC 가 2043년에 굳는다.
+    auto base = DefaultRtc::ToDateTime(endRecord.DateTime);
+    if (!base.isValid() || base < startTime)
+        base = DefaultRtc::AddTimeSpan(startTime, washingMinutes, 0);
+    const bool farLate = base >= DefaultRtc::AddTimeSpan(current, kClockFollowMin, 0) &&
+                         base <= DefaultRtc::AddTimeSpan(current, kClockFollowMaxMin, 0);
+    if (!unsyncedLate && !farLate) return current;
+    const auto endTime = DefaultRtc::AddTimeSpan(base, 1, 0);
+    rtc.SetDateTime(endTime);
+    return endTime;
 }
