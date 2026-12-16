@@ -95,7 +95,7 @@ void DisinfectionProcessor::DisinfectionProcess(
             // ★재시작인데 RAM 슬롯이 이 스코프를 모르면(앞 시도의 커밋이 확인 읽기에서 끊겨 set_guest/set_host 가
             //  안 불림) 태그에 **커밋된 DETAIL 그룹**을 믿는다 — 종전엔 RAM 만 보고 guest 를 host 로 다시 써서
             //  커밋된 그룹2 를 1 로 덮고 host·시간창을 그 스코프로 옮겼다(뒤 스코프가 guest 로 박혀 횟수 −1 ·
-            //  14차 II-C P2-3). host 재시작은 그룹1 이라 행위 그대로 · 읽기 실패면 종전처럼 RAM.
+            //  14차 II-C P2-3). host 재시작은 그룹1 이라 행위 그대로.
             if (disinfectionOption.GetSimultaneousDisinfectionSlot() >= 2 &&
                 !is_host(mCachedTag.Number) && !is_guest(mCachedTag.Number))
             {
@@ -103,6 +103,8 @@ void DisinfectionProcessor::DisinfectionProcess(
                 if (mScanner.Read(isMoved ? SECTOR14_DISINFECTION_DETAIL2 : SECTOR14_DISINFECTION_DETAIL,
                                   &committed, 10) == RfidResult::Ok)
                     isGuest = (committed.GroupNumber == 2);
+                else   // [사장님 12-16] 그룹 칸을 못 읽으면 첫 시도와 같은 판정 — 태그의 시작 시각이 host 시간창 안이면 둘째(종전: RAM → 그룹2 를 1 로 덮음)
+                    isGuest = in_window(startDt, static_cast<int8_t>(disinfectionOption.GetSimultaneousDisinfectionDelay()));
             }
         }
     }

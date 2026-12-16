@@ -3,6 +3,7 @@
 //  S3  재시작 창(2초 · 10-09) 안 재접촉(재시작) — 태그 DETAIL 의 그룹2 를 지키고(횟수 불변), 그 뒤 C 는 대조와 같이 새 host.
 //  S3b 창 밖(12초) 재접촉 — 종료로 기록된다(대조 · 8차 판정) · S3c 실패음 뒤 3초 재접촉도 창 밖 = 종료(창이 10초이던 15차엔 재시작).
 //  S4  S3 을 이동해 온 스코프(2차 · DETAIL2)로 — 재시작이 DETAIL2 를 읽어야 한다(15차 III-H d1).
+//  S5~S7 (사장님 12-16) 재시작 때 그룹 칸 읽기만 실패 — 태그의 시작 시각으로 첫 시도와 같은 그룹(종전: RAM → 그룹2 를 1 로 덮음).
 #include "common.h"
 
 static SimCard a, b, c;
@@ -173,6 +174,105 @@ int main()
               "S4 이동해 온 스코프의 2초 안 재접촉도 커밋된 2차 그룹2(DETAIL2)를 지킨다(1차 DETAIL 을 읽으면 1 로 덮인다)");
         CHECK(group2_of(a) == 1 && group2_of(c) == 1 && disinfectionOption.GetCount() - c0 == 1,
               "S4 그 뒤 C 는 새 host(그룹1)·횟수 +1 — host·창이 B 로 옮겨지지 않는다");
+    }
+
+    // ---- S5: S3 + 재시작의 그룹 칸(DETAIL) 읽기가 실패(읽기 한 번 = 시도 3번 전부) ----
+    {
+        as_disinfector();
+        rtc_set(rel_date(14, 0, 0));
+        washed(a, 0x61, 61); touch(a);                       // A host
+        rtc_set(rel_date(14, 2, 30));
+        washed(b, 0x62, 62);
+        b.readErrBlock = SECTOR1_PROCESS; b.readErrSkip = 1; b.readErrTimes = 30;
+        touch(b, 1, 4);                                     // guest 커밋은 됐는데 확인 읽기 실패 → Write Error
+        b.readErrBlock = SECTOR14_DISINFECTION_DETAIL; b.readErrSkip = 0; b.readErrTimes = 3;
+        const int cTorn = disinfectionOption.GetCount();
+        logs_clear(); touch(b, 1, 4);                       // 2초 안 재접촉 = 재시작
+        const int leftErr = b.readErrTimes;
+        b.readErrBlock = -1; b.readErrTimes = 0;
+        const bool alert = lcd_has("Read Error") || lcd_has("Write Error");
+        const int grpAfter = group_of(b), cAfter = disinfectionOption.GetCount();
+        rtc_set(rel_date(14, 4, 0));
+        const int c0 = disinfectionOption.GetCount();
+        washed(c, 0x63, 63); touch(c);                      // A 의 창 밖
+        tlog("  S5 그룹 칸 읽기 실패: 남은 주입=%d 알림=%d grpB=%d 횟수 %d→%d grpC=%d count(C)+%d\n", leftErr, alert, grpAfter,
+             cTorn, cAfter, group_of(c), disinfectionOption.GetCount() - c0);
+        CHECK(leftErr == 0 && !alert, "S5 전제: 재시작이 그룹 칸을 읽으려다 3번 다 실패했고, 그 뒤 쓰기는 정상(성공음)");
+        CHECK(grpAfter == 2 && cAfter == cTorn,
+              "S5 그룹 칸을 못 읽어도 시작 시각이 A 의 창 안이라 그룹2 그대로 · 횟수 불변(종전: 1 로 덮이고 +1)");
+        CHECK(group_of(c) == 1 && disinfectionOption.GetCount() - c0 == 1,
+              "S5 그 뒤 C 는 새 host(그룹1)·횟수 +1 — B 에 묶이지 않는다");
+    }
+
+    // ---- S6: host(첫 스코프)의 찢긴 커밋 + 그룹 칸 읽기 실패 — 창 밖이라 그룹1 · 16차 횟수 보정 +1 ----
+    {
+        as_disinfector();
+        rtc_set(rel_date(15, 0, 0));
+        washed(a, 0x71, 71);
+        a.readErrBlock = SECTOR1_PROCESS; a.readErrSkip = 1; a.readErrTimes = 30;
+        const int c0 = disinfectionOption.GetCount();
+        touch(a, 1, 4);                                     // host 커밋은 됐는데 확인 읽기 실패
+        a.readErrBlock = SECTOR14_DISINFECTION_DETAIL; a.readErrSkip = 0; a.readErrTimes = 3;
+        logs_clear(); touch(a, 1, 4);
+        const int leftErr = a.readErrTimes;
+        a.readErrBlock = -1; a.readErrTimes = 0;
+        const int grpA = group_of(a), cA = disinfectionOption.GetCount() - c0;
+        rtc_set(rel_date(15, 2, 30));
+        washed(b, 0x72, 72); touch(b);                      // A 의 창 안 → guest
+        tlog("  S6 host 찢김: 남은 주입=%d grpA=%d count(A)+%d grpB=%d total+%d\n", leftErr, grpA, cA, group_of(b),
+             disinfectionOption.GetCount() - c0);
+        CHECK(leftErr == 0 && grpA == 1 && cA == 1,
+              "S6 host 의 재시작은 그룹 칸을 못 읽어도 그룹1 · 횟수 +1(16차 보정)");
+        CHECK(group_of(b) == 2 && disinfectionOption.GetCount() - c0 == 1,
+              "S6 그 뒤 B 는 A 의 창 안이라 둘째(그룹2) · 횟수 그대로");
+    }
+
+    // ---- S7: S4(이동해 온 스코프 · DETAIL2) + 그룹 칸 읽기 실패 ----
+    {
+        as_disinfector();
+        rtc_set(rel_date(16, 0, 0));
+        moved(a, 0x81, 81); touch(a);                       // A 2차 host
+        rtc_set(rel_date(16, 2, 30));
+        moved(b, 0x82, 82);
+        b.readErrBlock = SECTOR1_PROCESS; b.readErrSkip = 1; b.readErrTimes = 30;
+        touch(b, 1, 4);
+        b.readErrBlock = SECTOR14_DISINFECTION_DETAIL2; b.readErrSkip = 0; b.readErrTimes = 3;
+        logs_clear(); touch(b);
+        const int leftErr = b.readErrTimes;
+        b.readErrBlock = -1; b.readErrTimes = 0;
+        const int grpAfter = group2_of(b);
+        rtc_set(rel_date(16, 4, 0));
+        const int c0 = disinfectionOption.GetCount();
+        moved(c, 0x83, 83); touch(c);
+        tlog("  S7 이동 스코프 그룹 칸 읽기 실패: 남은 주입=%d grpB=%d grpC=%d count(C)+%d\n", leftErr, grpAfter, group2_of(c),
+             disinfectionOption.GetCount() - c0);
+        CHECK(leftErr == 0 && grpAfter == 2,
+              "S7 이동해 온 스코프도 그룹 칸(DETAIL2)을 못 읽으면 시작 시각으로 — 2차 그룹2 그대로");
+        CHECK(group2_of(c) == 1 && disinfectionOption.GetCount() - c0 == 1,
+              "S7 그 뒤 C 는 새 host(그룹1)·횟수 +1");
+    }
+
+    // ---- S8: 창 끝 마지막 초(A + 3분)에 댄 B — 재시작은 창을 넘긴 뒤라 "지금 시각" 으로 보면 그룹1 이 된다 ----
+    {
+        as_disinfector();
+        rtc_set(rel_date(17, 0, 0));
+        washed(a, 0x91, 91); touch(a);                       // A host 17:00:00 · 창 17:00:00~17:03:00
+        rtc_set(rel_date(17, 3, 0));
+        washed(b, 0x92, 92);
+        b.readErrBlock = SECTOR1_PROCESS; b.readErrSkip = 1; b.readErrTimes = 30;
+        touch(b, 1, 4);                                     // 17:03:00 guest 커밋 · 확인 읽기 실패
+        const int grpFirst = group_of(b);
+        b.readErrBlock = SECTOR14_DISINFECTION_DETAIL; b.readErrSkip = 0; b.readErrTimes = 3;
+        sim_advance_ms(1000);
+        logs_clear(); touch(b, 1, 4);                       // 17:03:01 — 재시작 창(2초) 안 · A 의 창 밖
+        const int leftErr = b.readErrTimes;
+        b.readErrBlock = -1; b.readErrTimes = 0;
+        const LocalDateTime s = get_ldt(b, SECTOR5_DISINFECTION_START);
+        tlog("  S8 창 끝: 첫 그룹=%d 남은 주입=%d 다시 댄 뒤 그룹=%d start=%02u:%02u:%02u\n", grpFirst, leftErr, group_of(b),
+             s.Time.Hour, s.Time.Minute, s.Time.Second);
+        CHECK(grpFirst == 2 && leftErr == 0 && s.Time.Second == 1,
+              "S8 전제: 첫 시도는 창 끝에서 둘째 · 다시 댄 것은 재시작(시작 시각 17:03:01) · 그룹 칸 읽기 3번 실패");
+        CHECK(group_of(b) == 2, "S8 판정은 태그에 적힌 첫 시작 시각(17:03:00)으로 — 지금 시각으로 보면 1 로 덮인다");
     }
 
     done();
