@@ -46,7 +46,12 @@ void BaseRtc::SetDateTime(const DateTime &dateTime)
 
 bool BaseRtc::IsUnsynced()
 {
-    return mRtc.now() < DateTime(TRACEQ_RELEASE_YEAR, TRACEQ_RELEASE_MONTH, TRACEQ_RELEASE_DAY, 0, 0, 0);
+    return IsBeforeRelease(mRtc.now());
+}
+
+bool BaseRtc::IsBeforeRelease(const DateTime &dateTime)
+{
+    return dateTime < DateTime(TRACEQ_RELEASE_YEAR, TRACEQ_RELEASE_MONTH, TRACEQ_RELEASE_DAY, 0, 0, 0);
 }
 
 void BaseRtc::HandleAlarm(const uint8_t slot, bool useBuzzer)

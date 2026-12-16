@@ -126,8 +126,10 @@ void GatewayProcessor::GatewaySerialEvent(const char *buffer, DefaultRtc &rtc, D
         return;
     }
 
+    // [사장님 12-16 · 2.2.43] G2(보내는 순간의 PC 시각)로 **빠르든 늦든** 맞춘다(종전: 늦을 때만) — 올눈은 연결할 때 시각을 안 보내
+    //  검사 시작 전문이 유일한 PC 시각이다. 뒤로 돌리는 것은 출시 기준일 뒤 시각만(PC 날짜가 틀리면 안 맞춤 · 업로더와 같은 규칙).
     const auto respDateTime = DefaultRtc::ToDateTime(mDateTime);
-    if (respDateTime > rtc.GetCurrentDateTime())
+    if (respDateTime > rtc.GetCurrentDateTime() || !DefaultRtc::IsBeforeRelease(respDateTime))
         rtc.SetDateTime(DefaultRtc::AddTimeSpan(respDateTime, 0, 2));
 }
 
