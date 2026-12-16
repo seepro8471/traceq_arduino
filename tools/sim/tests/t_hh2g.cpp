@@ -30,6 +30,7 @@ int main()
     // 폴백 쓰기 실패
     fresh_scope(b, 0x32, 32);
     b.failWriteAt = 1;
+    b.failWriteTimes = 6;   // 쓰기 거절이 이어진다 — Process(1~3)는 태그 값이 이미 같아 확인 읽기로 통과(write_process), 다음 블록(4~6)에서 끝내 실패(2.2.42)
     snd_begin(); touch(b);
     snd_show("G2 폴백 쓰기실패");
     CHECK(snd_fail4(), "G2 폴백 쓰기 실패 = 짧게 4회");
@@ -57,6 +58,7 @@ int main()
     // 환자정보 기록 쓰기 실패
     fresh_scope(b, 0x34, 34);
     b.failWriteAt = 1;
+    b.failWriteTimes = 3;   // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
     snd_begin(); touch(b);
     snd_show("G5 기록 쓰기실패");
     CHECK(snd_fail4(), "G5 게이트웨이 기록 쓰기 실패 = 짧게 4회");

@@ -46,6 +46,8 @@ void RfidController::Initialize()
     mMfrc522.PCD_WriteRegister(MFRC522::TReloadRegL, 0xE8);
     mMfrc522.PCD_WriteRegister(MFRC522::TxASKReg, 0x40);
     mMfrc522.PCD_WriteRegister(MFRC522::ModeReg, 0x3D);
+    // 수신 감도 최대 48dB(RxGain 111 · 아래 4비트는 리셋값 1000 그대로 · 리셋값 0x48 = 33dB) — 짧게 대는 태그를 멀리서도(2.2.42 사장님 12-16).
+    mMfrc522.PCD_WriteRegister(MFRC522::RFCfgReg, 0x78);
     mMfrc522.PCD_AntennaOn();
 
     stopCrypto();
@@ -195,7 +197,60 @@ RfidController::TagStatus RfidController::Poll(bool wakeHalted)
 
     mLastUidSize = mMfrc522.uid.size > sizeof(mLastUid) ? sizeof(mLastUid) : mMfrc522.uid.size;
     memcpy(mLastUid, mMfrc522.uid.uidByte, mLastUidSize);
+    mLost = false;
     return TagStatus::Connected;
+}
+
+// 카드 쪽 오류(무응답·인증 실패·쓰기 거절) 뒤 카드는 대기로 돌아가 같은 세션으로는 다시 말이 안 된다 — 같은 태그를 다시 골라 되살린다.
+//  태그가 떠났거나 다른 태그면 거짓 · 이 세션의 남은 동작은 곧바로 실패한다(떠난 태그에 동작마다 기다리지 않게).
+bool RfidController::reselect()
+{
+    if (mLastUidSize == 0) return false;   // 부르는 쪽(Read·authenticate)이 mLost 를 먼저 본다
+    if (wakeSame()) return true;
+    mLost = true;
+    return false;
+}
+
+// 이 세션의 태그(UID)를 WUPA 로 깨워 다시 선택한다(정지·대기 모두) — 다른 태그면 손대지 않고 거짓.
+bool RfidController::wakeSame()
+{
+    stopCrypto();
+    dropAuthCache();
+    mMfrc522.PCD_WriteRegister(MFRC522::TxModeReg, 0x00);
+    mMfrc522.PCD_WriteRegister(MFRC522::RxModeReg, 0x00);
+    mMfrc522.PCD_WriteRegister(MFRC522::ModWidthReg, 0x26);
+    // 인증 상태로 남은 카드는 평문 WUPA 를 오류로 받고 대기로만 간다 — 둘째 WUPA 가 깨운다.
+    for (uint8_t i = 0; i < 2; ++i)
+    {
+        byte atqa[2];
+        byte n = sizeof(atqa);
+        const auto st = mMfrc522.PICC_WakeupA(atqa, &n);
+        if (st != MFRC522::STATUS_OK && st != MFRC522::STATUS_COLLISION) continue;
+        if (!mMfrc522.PICC_ReadCardSerial()) break;
+        if (mMfrc522.uid.size == mLastUidSize && memcmp(mMfrc522.uid.uidByte, mLastUid, mLastUidSize) == 0) return true;
+        // 다른 태그 — 손대지 않고 대기로 돌린다(선택된 카드는 다음 REQA 를 오류로 받고 대기로 간다 · Poll 주석과 같은 실기 동작).
+        //  재우면(HaltA) 종전과 달리 그 태그가 뗐다 댈 때까지 안 읽힌다 — 종전처럼 다음 Poll 이 따로 처리하게 둔다.
+        n = sizeof(atqa);
+        (void)mMfrc522.PICC_RequestA(atqa, &n);
+        break;
+    }
+    return false;
+}
+
+// 이 접촉이 끝내 실패했다 — **실패음 전에** 태그를 다시 선택해 둔다. 오류 뒤 대기로 남은 카드는 HaltA 를 못 들어, 들고 있으면
+//  다음 Poll 이 다시 처리했다. 선택해 두면 들고 있을 때 EndSession 의 HaltA 가 재우고(올려 둔 태그는 한 번만), 실패음을 듣고
+//  뗐다 다시 댄 태그는 전원을 새로 받아 대기라 HaltA 를 안 듣고 다음 Poll 이 새 접촉으로 잡는다(EndSession(true) 가 UID 를 잊는다).
+void RfidController::park()
+{
+    mSessionFailed = true;
+    if (mLost || mLastUidSize == 0) return;   // 이미 떠났다 — 깨울 것이 없다(기다리지 않는다)
+    (void)wakeSame();
+}
+
+bool RfidController::authenticate(uint8_t block)
+{
+    if (mLost) return false;
+    return ensureAuthenticated(block) || (reselect() && ensureAuthenticated(block));
 }
 
 void RfidController::dropAuthCache()
@@ -214,13 +269,17 @@ void RfidController::stopCrypto()
     mCryptoOn = false;
 }
 
-void RfidController::EndSession()
+void RfidController::EndSession(bool forgetFailed)
 {
     // 순서 고정: HaltA(카드 세션 종료) → StopCrypto1(리더 평문화).
     mMfrc522.PICC_HaltA();
     stopCrypto();
     dropAuthCache();
     mAuthUidSize = 0;
+    // 실패한 접촉이면 그 UID 를 잊는다 — 실패음 중·직후에 다시 댄 같은 태그가 '같은 접촉(KeepAlive)' 으로 먹혀
+    //  세 번째에야 되던 것(사장님 12-16 "두 번 세 번씩" · 2.2.42). 들고 있는 태그는 park 가 재워 둬 다시 처리되지 않는다.
+    if (forgetFailed && mSessionFailed) mLastUidSize = 0;
+    mSessionFailed = false;
     // 주의: mTagPresent는 지우지 않는다. 지우면 태그를 계속 대고 있을 때
     // 다음 Poll이 또 Connected를 반환해 같은 태그가 반복 처리된다(실기 확인).
     // 1.0은 present/prev 플래그를 유지해 "올려둔 태그는 1회만 처리"였다 —
@@ -285,30 +344,36 @@ RfidResult RfidController::Read(uint8_t block, void *out, uint8_t outSize)
     if (out == nullptr || outSize == 0 || outSize > MIFARE_BLOCK_SIZE)
         return RfidResult::InvalidArgument;
 
-    if (!ensureAuthenticated(block)) return RfidResult::AuthFailed;
+    if (mLost) return RfidResult::AuthFailed;
 
     uint8_t buf[MIFARE_READ_BUFFER_SIZE]{};
-    byte size = sizeof(buf);
-    mLastStatus = mMfrc522.MIFARE_Read(block, buf, &size);
-    if (mLastStatus != MFRC522::STATUS_OK)
+    RfidResult r = readOnce(block, buf);
+    if (r == RfidResult::ReadFailed)
     {
-        // 세션 내부 실패 — 캐시만 버리고 nested 재인증 후 1회 재시도.
+        // 리더 쪽 수신 오류면 카드는 그대로 — 캐시만 버리고 nested 재인증 후 1회 재시도.
         // (StopCrypto1 을 하면 카드와 어긋나 이후 블록이 전부 실패한다.
         //  서버 덤프처럼 수십 블록을 연속으로 읽는 경로에서 1회 실패가
         //  나머지 전부를 0 으로 오염시키던 문제 — 2.2.5 수정)
         dropAuthCache();
-        if (!ensureAuthenticated(block)) return RfidResult::AuthFailed;
-        size = sizeof(buf);
-        mLastStatus = mMfrc522.MIFARE_Read(block, buf, &size);
-        if (mLastStatus != MFRC522::STATUS_OK)
-        {
-            dropAuthCache();
-            return RfidResult::ReadFailed;
-        }
+        r = readOnce(block, buf);
+    }
+    if (r != RfidResult::Ok && reselect()) r = readOnce(block, buf);   // 카드 쪽 오류 — 같은 태그를 다시 골라 한 번 더(2.2.42)
+    if (r != RfidResult::Ok)
+    {
+        park();
+        return r;
     }
 
     memcpy(out, buf, outSize);
     return RfidResult::Ok;
+}
+
+RfidResult RfidController::readOnce(uint8_t block, uint8_t buf[MIFARE_READ_BUFFER_SIZE])
+{
+    if (!ensureAuthenticated(block)) return RfidResult::AuthFailed;
+    byte size = MIFARE_READ_BUFFER_SIZE;
+    mLastStatus = mMfrc522.MIFARE_Read(block, buf, &size);
+    return mLastStatus == MFRC522::STATUS_OK ? RfidResult::Ok : RfidResult::ReadFailed;
 }
 
 RfidResult RfidController::writeOnce(uint8_t block, const uint8_t buffer[16])
@@ -344,7 +409,14 @@ RfidResult RfidController::Write(uint8_t block, const void *value, uint8_t size)
 //  WriteBlocks 쪽(검사명 3블록·환자 소거 2블록)은 어느 시험도 안 잠가, 검증이 죽어도 초록이었다.
 RfidResult RfidController::writeVerified(uint8_t block, const uint8_t buffer[16])
 {
-    if (!ensureAuthenticated(block)) return RfidResult::AuthFailed;
+    const RfidResult r = writeRetries(block, buffer);
+    if (r != RfidResult::Ok) park();
+    return r;
+}
+
+RfidResult RfidController::writeRetries(uint8_t block, const uint8_t buffer[16])
+{
+    if (!authenticate(block)) return RfidResult::AuthFailed;
 
     RfidResult lastError = RfidResult::WriteFailed;
     for (uint8_t attempt = 0; attempt < TRACEQ_RFID_MAX_WRITE_RETRIES; ++attempt)
@@ -366,7 +438,7 @@ RfidResult RfidController::writeVerified(uint8_t block, const uint8_t buffer[16]
         }
         if (attempt + 1 == TRACEQ_RFID_MAX_WRITE_RETRIES) break;   // 마지막 실패 뒤 재인증은 낭비 + 진짜 원인을 AuthFailed 로 가린다
         dropAuthCache();
-        if (!ensureAuthenticated(block)) return RfidResult::AuthFailed;
+        if (!authenticate(block)) return RfidResult::AuthFailed;   // nested 가 안 되면(쓰기 거절 뒤 카드 대기) 다시 골라서
     }
     return lastError;
 }

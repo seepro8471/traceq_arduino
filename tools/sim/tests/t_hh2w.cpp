@@ -66,6 +66,7 @@ int main()
     // 쓰기 실패
     fresh_scope(a, 0x13, 13);
     a.failWriteAt = 1;
+    a.failWriteTimes = 6;   // 쓰기 거절이 이어진다 — Process(1~3)는 태그 값이 이미 같아 확인 읽기로 통과(write_process), 다음 블록(4~6)에서 끝내 실패(2.2.42)
     snd_begin(); touch(a);
     snd_show("W7 쓰기실패");
     CHECK(snd_fail4(), "W7 세척 쓰기 실패 = 짧게 4회");
@@ -154,6 +155,7 @@ int main()
     // 쓰기 실패 · 읽기 실패
     washed_scope(a, 0x27, 27, 1);
     a.failWriteAt = 1;
+    a.failWriteTimes = 3;   // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
     snd_begin(); touch(a);
     snd_show("D9 쓰기실패");
     CHECK(snd_fail4(), "D9 소독 쓰기 실패 = 짧게 4회");

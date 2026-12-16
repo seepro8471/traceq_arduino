@@ -81,6 +81,7 @@ int main()
         CHECK(get_process(a).Rewrite == 1 && rtc.HasAlarm(1), "회귀: 세척 시작 정상");
         sim_advance_ms(60UL * 1000);                    // 알람(4분) 전에 종료 — 알람 유지 확인용
         a.failWriteAt = a.writeCount + 2;               // 종료 기록(1) 은 됐고 담당자 키(2) 에서 실패
+        a.failWriteTimes = 3;                           // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
         logs_clear(); buzz_clear();
         touch(a);
         tlog("  세척 종료 실패: lcd=[%.60s] 경고음=%u 성공음=%u 알람=%d\n",
@@ -99,6 +100,7 @@ int main()
         CHECK(get_process(b).Rewrite == 2 && rtc.HasAlarm(2), "회귀: 소독 시작 정상");
         sim_advance_ms(5UL * 60 * 1000);                // 알람(18분) 전에 종료
         b.failWriteAt = b.writeCount + 2;               // 종료 기록(1) 뒤 담당자 키(2) 에서 실패
+        b.failWriteTimes = 3;                           // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
         logs_clear(); buzz_clear();
         touch(b);
         tlog("  소독 종료 실패: lcd=[%.60s] 경고음=%u 성공음=%u 알람=%d\n",
@@ -129,6 +131,7 @@ int main()
         make_tag(a, 0x24, CLEAR_TYPE_TAG, 0, "", "");
         touch(a);                                       // 이동 플래그
         c.failWriteAt = c.writeCount + 1;
+        c.failWriteTimes = 3;                           // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
         logs_clear(); buzz_clear();
         touch(c);
         tlog("  이동 실패: lcd=[%.60s] 경고음=%u 성공음=%u\n", g_lcdLog, buzz_count(100), buzz_count(50));
@@ -142,6 +145,8 @@ int main()
     {
         fresh_scope(b, 0x26, 26);
         b.failWriteAt = 1;
+        b.failWriteTimes = 6;                           // 쓰기 거절이 이어진다 — Process(1~3)는 태그 값이 이미 같아 확인 읽기로 통과(write_process),
+                                                        //  블록5 검사일시(4~6)가 끝내 실패(2.2.42 — 다시 고르기로 읽기가 되살아났다)
         logs_clear(); buzz_clear();
         touch(b);
         tlog("  폴백 실패: lcd=[%.60s] 경고음=%u 폴백완료음=%u\n",
@@ -159,6 +164,7 @@ int main()
         run_loops(2);
         fresh_scope(c, 0x25, 25);
         c.failWriteAt = 1;                              // 첫 쓰기(게이트웨이 블록)부터 실패
+        c.failWriteTimes = 3;                           // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
         logs_clear(); buzz_clear();
         touch(c);
         tlog("  게이트웨이 실패: lcd=[%.60s] 경고음=%u 성공음=%u Sm!=%d\n",
@@ -212,6 +218,7 @@ int main()
         logs_clear(); buzz_clear();
         serial_inject("Z", 1);
         b.failWriteAt = b.writeCount + off;
+        b.leaveAtFail = true;                           // 그 쓰기에서 접촉이 끊긴다(2.2.42 — 한 번 거절이면 다시 골라 회복된다)
         touch(b);
         const Process p = get_process(b);
         tlog("  서버 off=%u: lcd=[%.40s] 경고음=%u 완료음=%u WS=%u DC=%u\n",
@@ -338,7 +345,7 @@ int main()
 
         fresh_scope(b, 0x55, 55);
         b.readErrBlock = SECTOR0_COMPANY;                        // 회사코드 읽기 자체가 실패
-        b.readErrTimes = 5;
+        b.readErrTimes = 7;                                      // 첫 읽기 3 + 100ms 뒤 재시도 3 + 여분 1(2.2.42 · 종전 2+2+1)
         logs_clear(); buzz_clear();
         touch(b);
         tlog("  진입 읽기 실패: 100=%u 60=%u\n", buzz_count(100), buzz_count(60));

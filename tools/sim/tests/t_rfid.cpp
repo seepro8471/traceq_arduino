@@ -62,6 +62,7 @@ int main()
         sim_advance_ms(10UL * 60 * 1000);
         fresh(b, 0x22, 22);
         b.failWriteAt = 5;                              // 시작(1) 키(2) 이름(3) Process(4) 자동종료(5)
+        b.failWriteTimes = 3;                           // 카드는 그대로인데 끝내 안 된다(2.2.42 — 한 번이면 다시 골라 회복)
         logs_clear();
         card_place(&b);
         run_loops(12);
@@ -102,6 +103,7 @@ int main()
         sim_advance_ms(10UL * 60 * 1000);
         fresh(e, 0x25, 25, 1);
         e.failWriteAt = 2;                              // 시작기록(1) 다음 매니저 키(2) 실패
+        e.failWriteTimes = 3;                           // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
         rtc.ClearAlarm(1);
         logs_clear();
         touch(e, 1, 4);

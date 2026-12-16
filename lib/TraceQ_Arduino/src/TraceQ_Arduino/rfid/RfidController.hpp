@@ -20,8 +20,7 @@
  *
  *  2) 안전한 종료
  *     `EndSession()` 단일 진입점에서 PICC_HaltA → PCD_StopCrypto1 보장.
- *     Read/Write 재시도 안에서는 캐시를 무효화한다. 쓰기(writeVerified)의 마지막 실패 뒤엔 캐시가 남지만
- *     (읽기는 버린다) 다음 인증이 다시 잡는다 — 결과는 같고 실패 경로에서 동작이 1회 더 일어난다.
+ *     Read/Write 재시도 안에서는 캐시를 무효화한다. 끝내 실패하면 `park()` 가 태그를 다시 선택해 둔다(캐시도 버린다 · 2.2.42).
  *
  *  3) 트레일러/제조사 블록 보호
  *     `Write/Clear` 진입 시 IsSectorTrailer/IsManufacturerBlock 검사.
@@ -64,7 +63,7 @@ public:
     uint8_t ReadVersion() { return mMfrc522.PCD_ReadRegister(MFRC522::VersionReg); }
     /// 0x00·0xFF = SPI 가 죽었다(모듈 빠짐·전원 없음).
     static bool IsAliveVersion(uint8_t version) { return version != 0x00 && version != 0xFF; }
-    /// 칩 설정이 Initialize 가 쓴 그대로인가 — 그 함수가 쓰는 레지스터 일곱을 되읽는다(TxModeReg 는 Poll 이 매 loop 덮으므로 뺀다 ·
+    /// 칩 설정이 Initialize 가 쓴 그대로인가 — 그 함수가 쓰는 레지스터 여덟을 되읽는다(TxModeReg 는 Poll 이 매 loop 덮으므로 뺀다 ·
     /// ModeReg 는 정의된 비트만). 모듈 전원이 나갔다 오면 전부 리셋값이고, 콘넥터 순단으로 그 중 하나만 빠져도 태그를 못 읽는다.
     /// 살아 있는데 이것이 거짓이면 호출자가 다시 초기화한다(18차 안테나 비트 · 19차 전부 — 끝자락만 닿은 초기화를 못 봤다).
     bool IsConfigured()
@@ -75,6 +74,7 @@ public:
                mMfrc522.PCD_ReadRegister(MFRC522::TReloadRegL) == 0xE8 &&
                (mMfrc522.PCD_ReadRegister(MFRC522::TxASKReg) & 0x40) != 0 &&
                (mMfrc522.PCD_ReadRegister(MFRC522::ModeReg) & 0xAB) == 0x29 &&
+               (mMfrc522.PCD_ReadRegister(MFRC522::RFCfgReg) & 0x70) == 0x70 &&
                (mMfrc522.PCD_ReadRegister(MFRC522::TxControlReg) & 0x03) == 0x03;
     }
 
@@ -93,8 +93,11 @@ public:
     /// 현재 캐시된 UID (Poll() 후 Connected/KeepAlive일 때만 유효).
     const MFRC522::Uid &Uid() const { return mMfrc522.uid; }
 
-    /// 단일 블록 읽기. 같은 섹터면 인증 캐시 재사용.
+    /// 단일 블록 읽기. 같은 섹터면 인증 캐시 재사용. 카드 쪽 오류면 같은 태그를 다시 골라 한 번 더(쓰기도 같다).
     RfidResult Read(uint8_t block, void *out, uint8_t outSize);
+
+    /// 다시 고르기에 실패한 세션에 한 번 더 기회를 준다 — 접촉 첫 읽기의 재시도 전용(main · 가장자리에서 잡힌 태그).
+    void RetryLost() { mLost = false; }
 
     /// 단일 블록 쓰기. 검증/재시도 포함. 트레일러/제조사 블록 거부.
     RfidResult Write(uint8_t block, const void *value, uint8_t size);
@@ -142,7 +145,8 @@ public:
     RfidResult RestoreFactoryKeys();
 
     /// 현재 태그 세션 종료. HaltA + StopCrypto1 + 캐시 무효화.
-    void EndSession();
+    /// forgetFailed: 끝내 실패한 읽기·쓰기가 있던 세션이면 UID 를 잊어, 뗐다 다시 댄 같은 태그를 새 접촉으로 잡는다(main 운영 루프 · 2.2.42).
+    void EndSession(bool forgetFailed = false);
 
     /// AccessKey 변경 (KEY_B). 기본은 1.0과 동일 값.
     void SetAccessKey(const uint8_t key[6]);
@@ -160,6 +164,12 @@ public:
 
 private:
     bool ensureAuthenticated(uint8_t block);   // 섹터 캐시 활용 인증
+    bool authenticate(uint8_t block);          // 위 + 실패하면 같은 태그를 다시 골라 한 번 더
+    bool reselect();                           // 카드 쪽 오류 뒤 같은 태그를 다시 고른다(없거나 다른 태그면 거짓 · mLost)
+    bool wakeSame();                           // 이 세션의 UID 를 WUPA 로 깨워 선택(다른 태그는 대기로 돌리고 거짓)
+    void park();                               // 끝내 실패한 순간 — 태그를 다시 선택해 둔다(들고 있으면 EndSession 이 재움 · 다시 대면 새 접촉)
+    RfidResult writeRetries(uint8_t block, const uint8_t buffer[16]);
+    RfidResult readOnce(uint8_t block, uint8_t buf[MIFARE_READ_BUFFER_SIZE]);
 
     /**
      * 인증 캐시만 무효화 (StopCrypto1 하지 않음) — **세션 내부** 복구용.
@@ -196,6 +206,10 @@ private:
     //  동안 루프가 수십 번 돌아 같은 태그가 계속 보이므로 이 판정이 없으면 한 번 댄 것이 수십 번 처리된다.
     uint8_t mLastUid[10]{};
     uint8_t mLastUidSize{0};
+    // 다시 고르기에 실패한 세션 — 태그가 떠났다. 남은 읽기·쓰기는 곧바로 실패(세션이 시작될 때 = Poll 의 Connected 가 내린다).
+    bool    mLost{false};
+    // 이 세션에 끝내 실패한 읽기·쓰기가 있었다 — EndSession(true) 가 UID 를 잊는다(EndSession 이 내린다).
+    bool    mSessionFailed{false};
 
     // 리더가 실제로 암호화(Crypto1) 상태인지 — 캐시 유효성과 별개로 추적한다.
     // 캐시를 버려도(dropAuthCache) 리더는 암호화 상태로 남아 있어야 nested

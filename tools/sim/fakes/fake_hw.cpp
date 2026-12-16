@@ -111,8 +111,10 @@ void digitalWrite(uint8_t pin, uint8_t val)
         s_buzzOn = false;
         if (s_buzzN < 64) s_buzzPulse[s_buzzN++] = (uint16_t)(g_ms - s_buzzOnAt);
         else s_fullBuzz = true;
+        if (g_onBuzzPulse) g_onBuzzPulse((uint16_t)(g_ms - s_buzzOnAt));
     }
 }
+void (*g_onBuzzPulse)(uint16_t pulseMs);
 static char s_btn[256];
 uint16_t g_minSP = 0xFFFF;
 // ── AA3 스택 계측 ──

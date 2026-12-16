@@ -98,6 +98,7 @@ int main()
         const DateTime ws(2026, 9, 22, 13, 40, 0), we(2026, 9, 22, 13, 44, 0);
         washed(s6, 0x16, 16, ws, &we, 1);
         s6.failWriteAt = 8;                            // Clear 6회 뒤 시작기록(7) 다음, 매니저 키(8) 실패
+        s6.failWriteTimes = 3;                         // 끝내 실패(2.2.42 — 한 번이면 다시 골라 회복)
         rtc.ClearAlarm(2);
         logs_clear();
         touch(s6, 1, 4);                               // 한 번 처리하고 바로 뗀다

@@ -285,7 +285,7 @@ int main()
     }
     recordOption.SetManagerDisposability(false);
 
-    // ── C3 사실(main.cpp 18차 사실): 실패음(막힘)이 끝나자마자 같은 태그를 다시 올려 들고 있으면 뗄 때까지 무반응 · 3 loop 뒤면 처리 ──
+    // ── C3(main.cpp 18차 사실 → 2.2.42 뒤집음): 실패음(막힘)이 끝나자마자 같은 태그를 다시 올려도 곧바로 처리 — 4 loop 뒤 올린 것과 같다 ──
     to_type('W');
     {
         uint8_t held[2], again[2];
@@ -305,8 +305,8 @@ int main()
             again[k] = get_process(a).Rewrite;
             card_remove(); run_loops(4);
         }
-        tlog("  C3 곧바로 다시 올림: 들고 있는 동안 RW=%u 뗐다 다시 RW=%u · 4 loop 뒤: RW=%u\n", held[0], again[0], held[1]);
-        CHECK(held[0] == 0 && again[0] == 1, "C3 사실: 막힘이 끝나자마자 다시 올린 같은 태그는 들고 있는 동안 무반응 · 뗐다 다시 대면 처리");
+        tlog("  C3 곧바로 다시 올림: 들고 있는 동안 RW=%u 뗐다 다시 RW=%u · 4 loop 뒤: RW=%u · %u\n", held[0], again[0], held[1], again[1]);
+        CHECK(held[0] == 1 && again[0] == again[1], "C3(2.2.42): 실패음이 끝나자마자 다시 올린 같은 태그도 곧바로 처리(종전엔 뗄 때까지 무반응) · 그 뒤도 4 loop 뒤와 같다");
         CHECK(held[1] == 1, "C3 대조: 리더가 떠난 것을 본 뒤(4 loop)에 올리면 바로 처리");
     }
 

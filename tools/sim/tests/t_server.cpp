@@ -64,7 +64,7 @@ int main()
     {
         done_scope(bad, 0x32, 32);
         bad.readErrBlock = SECTOR5_DISINFECTION_START;
-        bad.readErrTimes = 2;                           // Read + 재시도 모두 실패 → 0 덤프
+        bad.readErrTimes = 3;                           // Read 의 세 시도(그대로·재인증·다시 고르기 · 2.2.42) 모두 실패 → 0 덤프
         logs_clear();
         serial_inject("Z", 1);
         touch(bad);

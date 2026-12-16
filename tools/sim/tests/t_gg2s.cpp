@@ -97,7 +97,7 @@ int main()
     // ── #24 실패(블록 20 읽기 오류 2회) → Ok! 없음·태그 보존 ──
     done_scope(c2, 0x54, 24, 1);
     c2.readErrBlock = SECTOR5_DISINFECTION_START;
-    c2.readErrTimes = 2;
+    c2.readErrTimes = 3;   // Read 의 세 시도 모두(2.2.42 — 다시 고르기까지)
     dump(c2);
     tlog("  #24 Ok!=%d ReadError=%d WS=%u\n", serial_has("Ok!"), lcd_has("Read Error"),
          get_process(c2).WashingStatus);
@@ -118,7 +118,7 @@ int main()
     //  거부는 mLegacyReadFailures 를 되돌리기(:403) 전에 나간다 — 그 잔재가 다음 건을 막는가
     done_scope(c2, 0x56, 26, 1);
     c2.readErrBlock = SECTOR5_DISINFECTION_START;
-    c2.readErrTimes = 2;
+    c2.readErrTimes = 3;   // Read 의 세 시도 모두(2.2.42 — 다시 고르기까지)
     dump(c2);                                    // 실패 건(잔재를 남긴다)
     c2.readErrBlock = -1; c2.readErrTimes = 0;
     Process p26 = get_process(c2);

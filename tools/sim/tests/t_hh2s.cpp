@@ -98,6 +98,7 @@ int main()
     // 덤프 뒤 소거 실패
     done_scope(b, 0x48, 48);
     b.failWriteAt = b.writeCount + 4;
+    b.leaveAtFail = true;                               // 접촉이 끊긴 소거(2.2.42 — 한 번 거절이면 다시 골라 회복된다)
     snd_begin(); serial_inject("Z", 1); touch(b);
     snd_show("S9 소거 실패");
     CHECK(buzz_count(150) == 1 && buzz_count(100) == 0,

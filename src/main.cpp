@@ -319,8 +319,9 @@ void loop()
     //  1초 + 환자 없음 1.6초)·**알람 발화(2400ms = 300ms 펄스 4회 · 13차 HH2 P3-1 정정)**·거부음·메뉴(나올 때까지 ·
     //  화면마다 60초 무조작이면 나간다)·PC 수신 대기. 그 사이 댔다 뗀 태그는 **통째로 없던 일이 된다**(기록은
     //  틀리지 않고 무음이라 사람이 다시 댄다 · CC2 P3-1). 없애려면 폴링을 인터럽트로 옮겨야 해서 두지 않는다.
-    //  18차 사실: 막힘이 끝나기 전에 **같은 태그**를 다시 대고 그대로 들고 있으면 뗄 때까지 무반응이다 — 막힌 동안 Poll 이 안 돌아
-    //  리더가 '떠난 것' 을 못 봤기 때문(prev && 같은 UID = KeepAlive · 창 ≈ 실패음 시작 뒤 1초). 뗐다 다시 대면 처리된다 · 그대로 둔다.
+    //  18차 사실: 막힘이 끝나기 전에 **같은 태그**를 다시 대면 '같은 접촉(KeepAlive)' 으로 먹힌다 — 막힌 동안 Poll 이 안 돌아 떠난 것을 못 본다.
+    //  2.2.42: **실패한** 접촉 뒤에는 UID 를 잊어(EndSession(true)) 실패음 중에 다시 댄 태그도 처리한다(사장님 "두 번 세 번씩") ·
+    //  성공한 접촉 뒤에는 종전 그대로(곧바로 다시 대도 한 번만).
     // [사장님 판정 09-27 · 재론 금지] 리더 표시가 꺼졌다 켜지는 일은 **전원 불안정 외에는 없다**. 그래서 빈도를 세는
     //  표시도 넣지 않는다(사장님 확정). 19차 사실: 재초기화는 들고 있는 태그를 새 접촉으로 또 처리하게 만든다 — **확인된**
     //  죽음·설정 유실에만 한다(RfidController::Reinitialize 주석).
@@ -426,9 +427,10 @@ void loop()
     RfidResult companyRead = rfid.Read(SECTOR0_COMPANY, &company, sizeof(Company));
     if (companyRead != RfidResult::Ok || company.CompanyCode != TRACEQ_COMPANY_CODE)
     {
-        // 1.0과 동일하게 1회 재시도 (약한 신호 보정). [5차 판정 · 재론 금지] 리더 읽기 오류에만 듣고 인증 실패엔
-        // 무효(재선택 없이 재인증 불성립) — 100ms 뿐이라 둔다.
+        // 1.0과 동일하게 1회 재시도 (약한 신호 보정) — 리더 가장자리에서 잡힌 태그가 가까워질 시간.
+        // Read 가 카드 쪽 오류면 같은 태그를 다시 고르므로 인증 실패에도 듣는다(2.2.42 · 종전엔 재선택이 없어 무효였다).
         delay(100);
+        rfid.RetryLost();
         companyRead = rfid.Read(SECTOR0_COMPANY, &company, sizeof(Company));
         if (companyRead != RfidResult::Ok || company.CompanyCode != TRACEQ_COMPANY_CODE)
         {
@@ -442,7 +444,7 @@ void loop()
                 ui.Info_cstr(0, 3, "     ");   // 앞 건의 스코프 번호를 지운다 — print_tag_number 의 형제(14차 II-G P3-3)
                 ui.CustomDebug(0, 2, 100, 4, RfidResultName(companyRead));   // 읽기 실패 = 실패음(다시 대면 됨)
             }
-            rfid.EndSession();
+            rfid.EndSession(true);
             return;
         }
     }
@@ -531,8 +533,8 @@ void loop()
     }
 #endif
 
-    // 항상 세션 종료 — HaltA + StopCrypto1 보장.
-    rfid.EndSession();
+    // 항상 세션 종료 — HaltA + StopCrypto1 보장. 실패한 접촉이면 같은 태그를 다시 대면 새 접촉(2.2.42).
+    rfid.EndSession(true);
 }
 
 // Arduino 코어가 loop() 사이에 수신 데이터가 있으면 호출한다.

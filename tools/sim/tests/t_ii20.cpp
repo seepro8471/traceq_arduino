@@ -304,8 +304,8 @@ int main()
     run_loops(4);
     CHECK(g_softResets == soft0 + 1, "⑰b 초기화의 첫 쓰기가 빠진 칩도 다시 초기화한다(끝이 닿았으면 앞도 닿았는지 본다)");
 
-    // ⑰d Initialize 의 쓰기 하나만 빠진 칩(일곱 레지스터 각각 · 8 = TMode 값만 틀림) — 설정 판정의 그 항이 알아 다시 초기화한다(항마다 표본 하나)
-    for (uint8_t which = 1; which <= 8; ++which)
+    // ⑰d Initialize 의 쓰기 하나만 빠진 칩(여덟 레지스터 각각 · 8 = TMode 값만 틀림 · 9 = 수신 감도 2.2.42) — 설정 판정의 그 항이 알아 다시 초기화한다(항마다 표본 하나)
+    for (uint8_t which = 1; which <= 9; ++which)
     {
         soft0 = g_softResets;
         sim_reader_drop_cfg(which);

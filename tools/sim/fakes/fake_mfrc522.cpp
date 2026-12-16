@@ -4,6 +4,8 @@
 //  - 리더가 암호 상태면 평문 명령이 깨진다(카드 → IDLE).
 //  - 인증 실패·`failWriteAt` 쓰기 실패 → 카드 IDLE. `nackBlock`·KEY_A 트레일러 쓰기 NACK 은 카드 상태 유지(AUTH)
 //    — 같은 NACK 에 두 모델(README 가정 ③ · 실기 미확인). 리더 쪽 수신 오류(readErr)는 카드 상태를 바꾸지 않는다.
+//  - 2.2.42 부터 제품은 카드 쪽 오류 뒤 같은 태그를 WUPA 로 다시 골라 재시도한다 — 한 번짜리 고장은 회복된다.
+//    끝내 실패해야 하는 시험은 `failWriteTimes`(카드는 그대로 · 쓰기만 이어서 거절) 또는 `leaveAtFail`(접촉이 끊김)을 쓴다.
 //  - HLTA 는 ACTIVE(평문)·AUTH(암호) 카드에만 듣는다.
 #include "harness.h"
 #include <MFRC522.h>
@@ -44,8 +46,17 @@ void card_init_foreign(SimCard &c, uint8_t uidLast)
         c.data[s * 4 + 3][6] = 0xFF; c.data[s * 4 + 3][7] = 0x07; c.data[s * 4 + 3][8] = 0x80;
     }
 }
-void card_place(SimCard *c) { g_card = c; g_cardState = CARD_IDLE; }
-void card_remove() { g_card = nullptr; g_cardState = CARD_OFF; }
+static uint32_t s_awayUntil;   // 0 이 아니면 g_card 는 잠깐 필드 밖(awayMs) — 그 시각에 IDLE 로 돌아온다
+void card_place(SimCard *c) { g_card = c; g_cardState = CARD_IDLE; s_awayUntil = 0; }
+void card_remove() { g_card = nullptr; g_cardState = CARD_OFF; s_awayUntil = 0; }
+static bool card_away()   // 잠깐 떠난 태그가 아직 밖인가(돌아올 시각이 지났으면 IDLE 로 되돌린다)
+{
+    if (s_awayUntil == 0) return false;
+    if ((int32_t)(g_ms - s_awayUntil) < 0) return true;
+    s_awayUntil = 0;
+    if (g_card) g_cardState = CARD_IDLE;
+    return false;
+}
 // ── 두 번째 카드(겹쳐 올림) ──
 SimCard *g_cardB;
 SimCardState g_cardStateB = CARD_OFF;
@@ -75,10 +86,11 @@ static uint8_t s_tMode;       // TModeReg — 리셋값 0x00. 제품 Initialize 
 // 타이머(TPrescaler·TReloadH/L)와 ModeReg(CRC 초기값)도 제품 Initialize 가 쓴 값이어야 통신이 된다(19차 — 안 보면 그 줄들을 지워도 초록이었다).
 static uint8_t s_tPrescaler, s_tReloadH, s_tReloadL;
 static uint8_t s_mode = 0x3F;
+static uint8_t s_rfCfg = 0x48;   // RFCfgReg — 리셋값 0x48(33dB). 수신 감도는 통신 가부에 안 닿는다(가짜는 거리가 없다) — 설정 판정만 본다
 static void chip_reset_values()
 {
     s_txControl = 0x80; s_txAsk = 0; s_tMode = 0;
-    s_tPrescaler = s_tReloadH = s_tReloadL = 0; s_mode = 0x3F;
+    s_tPrescaler = s_tReloadH = s_tReloadL = 0; s_mode = 0x3F; s_rfCfg = 0x48;
 }
 // 리셋 직후의 칩은 쓰기를 못 듣는다(19차) — 소프트 리셋은 CommandReg 의 PowerDown 비트가 내려갈 때까지(제품 pcdSoftReset 이 기다린다),
 //  하드 리셋(RST↑)은 발진이 설 때까지(38ms · 제품은 delay(50)). 그 대기를 빼면 초기화 쓰기가 버려져 카드를 못 읽는다.
@@ -106,18 +118,29 @@ static bool antenna_on()
     return !reader_dead() && (s_txControl & 0x03) == 0x03 && (s_txAsk & 0x40) != 0 && s_mode == 0x3D && timer_ok();
 }
 
+uint16_t g_noCardOps;
 static bool card_op()   // 인증·읽기·쓰기 1회. false = 카드가 이미 없다
 {
-    if (g_card == nullptr || g_powerCut || !antenna_on()) return false;
+    if (g_card == nullptr || g_powerCut || !antenna_on() || card_away()) { ++g_noCardOps; return false; }
     ++g_card->opCount;
     if (g_card->removeAfterOps && g_card->opCount > (uint16_t)g_card->removeAfterOps)
     {
+        if (g_card->awayMs)
+        {
+            g_card->removeAfterOps = 0;
+            g_cardState = CARD_OFF;
+            s_awayUntil = g_ms + g_card->awayMs;
+            if (s_awayUntil == 0) s_awayUntil = 1;
+            ++g_noCardOps;
+            return false;
+        }
         card_remove();
+        ++g_noCardOps;
         return false;
     }
     return true;
 }
-static void card_idle() { if (g_card) g_cardState = CARD_IDLE; s_authSector = -1; }
+static void card_idle() { if (g_card && !s_awayUntil) g_cardState = CARD_IDLE; s_authSector = -1; }
 
 MFRC522::MFRC522(byte, byte) {}
 // 죽은 리더 흉내(0x00/0xFF) → 제품이 Reinitialize() 를 탄다.
@@ -144,6 +167,7 @@ void sim_reader_drop_cfg(uint8_t which)
     case 6: s_tReloadL = 0; break;
     case 7: s_mode = 0x3F; break;
     case 8: s_tMode = 0x8D; break;   // TAuto 는 켜졌는데 프리스케일러 상위 비트가 틀린 값 — 비트만 보면 못 가른다
+    case 9: s_rfCfg = 0x48; break;   // 수신 감도만 리셋값(33dB) — 태그는 읽히지만 설정 판정이 알아야 한다
     default: s_txControl = 0x80; break;
     }
     sim_field_drop();
@@ -197,6 +221,7 @@ void MFRC522::PCD_WriteRegister(byte reg, byte val)
     else if (reg == TReloadRegH) s_tReloadH = val;
     else if (reg == TReloadRegL) s_tReloadL = val;
     else if (reg == ModeReg) s_mode = val;
+    else if (reg == RFCfgReg) s_rfCfg = val;
 }
 byte MFRC522::PCD_ReadRegister(byte reg)
 {
@@ -218,6 +243,7 @@ byte MFRC522::PCD_ReadRegister(byte reg)
     if (reg == TReloadRegH) return g_cfgUnreadable ? 0x00 : s_tReloadH;
     if (reg == TReloadRegL) return g_cfgUnreadable ? 0x00 : s_tReloadL;
     if (reg == ModeReg) return g_cfgUnreadable ? 0x3F : s_mode;
+    if (reg == RFCfgReg) return g_cfgUnreadable ? 0x48 : s_rfCfg;
     if (reg == CommandReg && s_softBusy) { --s_softBusy; return 0x10; }   // 소프트 리셋 중 — PowerDown 비트가 서 있다
     return 0x00;   // CommandReg: PowerDown 해제 = soft reset 완료
 }
@@ -233,6 +259,7 @@ void MFRC522::PCD_StopCrypto1() { SIM_SP(); g_readerCrypto = false; }
 //  카드가 둘이면 둘 다 응답(충돌)이고 anticollision 이 한 장을 고른다. 못 고른 카드는 IDLE 로 돌아간다.
 static MFRC522::StatusCode reqa_common(bool wupa, byte *atqa, byte *size)
 {
+    (void)card_away();
     if ((g_card == nullptr && g_cardB == nullptr) || g_powerCut || !antenna_on()) return MFRC522::STATUS_TIMEOUT;
     if (g_readerCrypto) { card_idle(); other_idle(); return MFRC522::STATUS_TIMEOUT; }
     const bool aOk = can_answer(g_card, g_cardState, wupa);
@@ -250,7 +277,8 @@ static MFRC522::StatusCode reqa_common(bool wupa, byte *atqa, byte *size)
     return (aOk && bOk) ? MFRC522::STATUS_COLLISION : MFRC522::STATUS_OK;
 }
 MFRC522::StatusCode MFRC522::PICC_RequestA(byte *atqa, byte *size) { SIM_SP(); return reqa_common(false, atqa, size); }
-MFRC522::StatusCode MFRC522::PICC_WakeupA(byte *atqa, byte *size) { SIM_SP(); return reqa_common(true, atqa, size); }
+uint16_t g_wakeups;
+MFRC522::StatusCode MFRC522::PICC_WakeupA(byte *atqa, byte *size) { SIM_SP(); ++g_wakeups; return reqa_common(true, atqa, size); }
 
 bool MFRC522::PICC_ReadCardSerial()
 {
@@ -341,7 +369,14 @@ MFRC522::StatusCode MFRC522::MIFARE_Write(byte block, byte *buffer, byte size)
     SimCard &c = *g_card;
     ++c.writeCount;
     if (!card_can_rw(block)) { card_idle(); return STATUS_TIMEOUT; }
-    if (c.failWriteAt && c.writeCount == (uint16_t)c.failWriteAt) { card_idle(); return STATUS_MIFARE_NACK; }
+    if (c.failWriteAt && c.writeCount >= (uint16_t)c.failWriteAt &&
+        c.writeCount < (uint16_t)c.failWriteAt + (c.failWriteTimes ? c.failWriteTimes : 1))
+    {
+        card_idle();
+        if (!c.leaveAtFail) return STATUS_MIFARE_NACK;
+        card_remove();   // 접촉이 끊겼다 — 응답 없음
+        return STATUS_TIMEOUT;
+    }
     // MF1S50 표7: 접근조건 011(TraceQ) 트레일러는 KEY_B 인증에서만 쓸 수 있다 — KEY_A 면 NACK.
     if ((block & 3) == 3 && c.keyBAuth[block / 4] && !s_authKeyB) return STATUS_MIFARE_NACK;
     // 특정 블록만 NACK — 카드 상태는 유지(다음 블록 쓰기는 성공한다).

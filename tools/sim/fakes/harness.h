@@ -18,10 +18,14 @@ struct SimCard
     // 고장 주입
     int16_t failAuthAt;       // n번째 인증 시도를 실패시킨다(카드 → IDLE). 0=없음
     int16_t failWriteAt;      // n번째 쓰기를 실패시킨다(카드 → IDLE). 0=없음
+    uint8_t failWriteTimes;   // failWriteAt 부터 연이어 실패시킬 쓰기 수(0·1 = 그 한 번 — 2.2.42 부터 리더가 같은 태그를 다시 골라 재시도해 회복된다).
+                              //   "카드는 그대로인데 그 쓰기가 끝내 안 된다" 는 3(쓰기 재시도 수)
+    bool    leaveAtFail;      // failWriteAt 의 쓰기에서 태그가 필드를 떠난다 — "접촉이 끊겼다"(다시 고르기도 실패)
     int16_t nackBlock;        // 이 블록 쓰기만 NACK(데이터 안 씀) — 카드는 AUTH 로 **산다**(다음 블록 쓰기 성공).
                               //   README 가정 ③("NACK → IDLE" = failWriteAt)의 **반대** — 도구 안에서 갈린다 · 실기 미확인. -1=없음
     uint8_t nackBlockSkip;    // 그 블록의 처음 n회 쓰기는 통과(검증 재기록 뒤부터 실패시킬 때)
     int16_t removeAfterOps;   // 인증·읽기·쓰기 n회 뒤 필드 이탈. 0=없음
+    uint16_t awayMs;          // removeAfterOps 로 떠난 태그가 이 ms 뒤 돌아온다(전원 다시 받음 → IDLE) — 가장자리에서 잡힌 태그가 가까워짐. 0=영영 떠남
     int16_t readErrBlock;     // 이 블록 읽기를 리더 쪽 오류로(카드 상태 유지). -1=없음
     uint8_t readErrTimes;     // 위 오류 횟수
     uint8_t readErrSkip;      // 그 블록의 처음 n회 읽기는 통과시킨 뒤 오류(예: 쓰기 확인 읽기만 실패)
@@ -39,7 +43,7 @@ void sim_version_seq(uint8_t first, uint8_t second);   // 다음 두 번의 Vers
 void sim_reader_power_cycle();     // 모듈 전원이 나갔다 들어옴 — 칩 설정이 리셋값(안테나 OFF · 다시 초기화해야 카드가 응답)
 void sim_reader_half_init();       // 재초기화가 반만 닿은 칩 — 안테나 비트만 켜짐(다시 초기화해야 카드가 응답)
 void sim_reader_lose_first_write();// 초기화의 첫 쓰기(TMode)만 빠진 칩 — 카드는 응답하지만 설정 판정은 거짓
-void sim_reader_drop_cfg(uint8_t which);   // Initialize 의 쓰기 하나만 빠진 칩(1 TxASK · 2 안테나 · 3 TMode · 4 TPrescaler · 5 TReloadH · 6 TReloadL · 7 Mode · 8 TMode 값 틀림)
+void sim_reader_drop_cfg(uint8_t which);   // Initialize 의 쓰기 하나만 빠진 칩(1 TxASK · 2 안테나 · 3 TMode · 4 TPrescaler · 5 TReloadH · 6 TReloadL · 7 Mode · 8 TMode 값 틀림 · 9 RFCfg 수신 감도)
 extern bool g_cfgUnreadable;       // 설정 레지스터가 되읽히지 않는 칩(동작은 한다)
 extern uint16_t g_softResets;      // 소프트 리셋을 시도한 횟수(죽은 버스에 쓴 것 포함)
 extern bool g_rc522RstHigh;        // RC522 RST 핀 — LOW 면 칩이 리셋에 잡혀 있다(전원 켠 직후)
@@ -55,6 +59,8 @@ void card_remove();                                   // 필드 이탈
 extern SimCard *g_cardB; extern SimCardState g_cardStateB;   // 두 번째 카드(겹쳐 올림 — 출입카드+스코프)
 void card_place2(SimCard *c);
 void card_remove2();
+extern uint16_t g_noCardOps;        // 태그가 없는데 시도한 인증·읽기·쓰기 수 — 실물은 하나마다 응답 시한(25ms)을 기다린다
+extern uint16_t g_wakeups;          // WUPA 를 보낸 횟수 — 떠난 태그를 다시 고르려고 기다린 수(2.2.42 · 동작마다 기다리지 않는가)
 
 // ── 시간 ──
 extern volatile uint32_t g_ms;
@@ -84,6 +90,7 @@ void serial_queue(const char *s, size_t n, uint32_t atMs);   // g_ms 가 atMs �
 uint8_t buzz_count(uint16_t pulseMs);   // 길이가 pulseMs 인 부저 펄스 수
 uint8_t buzz_total();                   // 길이와 무관한 부저 펄스 수("무음" 판정)
 void buzz_clear();
+extern void (*g_onBuzzPulse)(uint16_t pulseMs);   // 부저 펄스가 끝날 때마다(시험이 "소리 나는 동안" 태그를 움직인다 · 2.2.42)
 
 // ── 소리·글자 계측: 2행 알림 글자가 화면에 남아 있던 시간 ──
 //  -DHH2_DWELL 빌드에서만 정의된다(정적 RAM 관문 28000B 를 t_a4 가 넘는다) — 쓰는 시험은 t_hh2* 뿐이다.
