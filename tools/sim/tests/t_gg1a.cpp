@@ -91,7 +91,8 @@ int main()
         const bool okA = !lcd_has("Other Machine") && dev_of(a, SECTOR6_DISINFECTION_END) == 2 &&
                          at(a, SECTOR6_DISINFECTION_END, 9, 25);
         tlog_end("N1 host", a, SECTOR6_DISINFECTION_END);
-        rtc_set(rel_date(9, 27, 0)); logs_clear(); touch(b);
+        // ★N 의 종료 접촉 앞엔 실제 시간도 흘린다(sim_advance_ms) — 시계만 건너뛰면 '성공음 뒤 2초'(12-18 RAM 표지) 안이라 재시작이 된다
+        sim_advance_ms(3000); rtc_set(rel_date(9, 27, 0)); logs_clear(); touch(b);
         const bool okB = !lcd_has("Other Machine") && dev_of(b, SECTOR6_DISINFECTION_END) == 2 &&
                          at(b, SECTOR6_DISINFECTION_END, 9, 27);
         tlog_end("N1 guest", b, SECTOR6_DISINFECTION_END);
@@ -107,7 +108,7 @@ int main()
         touch(a);                                          // 시작
         touch(a);                                          // 2초 안 → 시작 재실행
         const Process p = get_process(a);
-        rtc_set(rel_date(10, 20, 0)); logs_clear(); touch(a);
+        sim_advance_ms(3000); rtc_set(rel_date(10, 20, 0)); logs_clear(); touch(a);
         tlog_end("N2 더블터치 뒤", a, SECTOR6_DISINFECTION_END);
         CHECK(p.Rewrite == 2 && !lcd_has("Other Machine") &&
               dev_of(a, SECTOR6_DISINFECTION_END) == 2 && at(a, SECTOR6_DISINFECTION_END, 10, 20),
@@ -120,7 +121,7 @@ int main()
         touch(mgr);                                        // 일회성 충전
         washed(a, 0x24, 24);
         rtc_set(rel_date(11, 0, 0)); touch(a);             // 시작(일회성 소모)
-        rtc_set(rel_date(11, 20, 0)); logs_clear(); touch(a);
+        sim_advance_ms(3000); rtc_set(rel_date(11, 20, 0)); logs_clear(); touch(a);
         tlog_end("N3 일회성", a, SECTOR6_DISINFECTION_END);
         CHECK(!lcd_has("Other Machine") && at(a, SECTOR6_DISINFECTION_END, 11, 20),
               "N3 일회성 담당자가 소모된 뒤의 종료가 막히지 않는다");
@@ -132,14 +133,14 @@ int main()
         deviceOption.SetNumber(999);
         washed(a, 0x25, 25);
         rtc_set(rel_date(12, 0, 0)); touch(a);
-        rtc_set(rel_date(12, 20, 0)); logs_clear(); touch(a);
+        sim_advance_ms(3000); rtc_set(rel_date(12, 20, 0)); logs_clear(); touch(a);
         const bool ok999 = !lcd_has("Other Machine") && dev_of(a, SECTOR6_DISINFECTION_END) == 999 &&
                            at(a, SECTOR6_DISINFECTION_END, 12, 20);
         tlog_end("N4 기기999", a, SECTOR6_DISINFECTION_END);
         deviceOption.SetNumber(0);
         washed(b, 0x26, 26);
         rtc_set(rel_date(12, 30, 0)); touch(b);
-        rtc_set(rel_date(12, 50, 0)); logs_clear(); touch(b);
+        sim_advance_ms(3000); rtc_set(rel_date(12, 50, 0)); logs_clear(); touch(b);
         const bool ok0 = !lcd_has("Other Machine") && at(b, SECTOR6_DISINFECTION_END, 12, 50);
         tlog_end("N5 기기0", b, SECTOR6_DISINFECTION_END);
         CHECK(ok999, "N4 기기번호 999(3자리)에서도 같은 기기 종료가 기록된다");
@@ -153,11 +154,11 @@ int main()
         washed(a, 0x27, 27);
         rtc_set(rel_date(13, 0, 0));  touch(a);            // 1차 시작 @D#2
         rtc_set(rel_date(13, 20, 0)); touch(clr);          // 액교환
-        rtc_set(rel_date(13, 22, 0)); touch(a);            // 이동(1차 종료 + MV=1)
+        sim_advance_ms(3000); rtc_set(rel_date(13, 22, 0)); touch(a);   // 이동(1차 종료 + MV=1)
         rtc_set(rel_date(13, 50, 0));
         dev_switch(1);                                     // D#3 도착
         touch(a);                                          // 2차 시작(미리채움 = 14:08)
-        rtc_set(rel_date(14, 35, 0)); logs_clear(); touch(a);
+        sim_advance_ms(3000); rtc_set(rel_date(14, 35, 0)); logs_clear(); touch(a);
         tlog_end("N6 2차", a, SECTOR8_DISINFECTION_END);
         CHECK(!lcd_has("Other Machine") && dev_of(a, SECTOR8_DISINFECTION_END) == 3 &&
               at(a, SECTOR8_DISINFECTION_END, 14, 35),

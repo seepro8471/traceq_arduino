@@ -111,13 +111,16 @@ int main()
 
     // ── [2.2.9] RIGHT 을 눌러 두면 완전 초기화 ──
     {
+        disinfectionOption.SetSimultaneousDisinfectionDelay(10);   // 기본값이 아닌 값 — 초기화가 다시 써야 6 이 된다
         EEPROM.put((int)4088, (uint32_t)0);
         buttons_script("rRS");                         // 뗌 → 오른쪽으로 옮김 → MENU 로 확정
         hard_reset(false);
-        tlog("  초기화: type=%c no=%d wash=%d cnt=%d\n", deviceOption.GetType(),
-             deviceOption.GetNumber(), alarmOption.GetTimeSlot1(), disinfectionOption.GetCount());
+        tlog("  초기화: type=%c no=%d wash=%d cnt=%d delay=%u\n", deviceOption.GetType(),
+             deviceOption.GetNumber(), alarmOption.GetTimeSlot1(), disinfectionOption.GetCount(),
+             disinfectionOption.GetSimultaneousDisinfectionDelay());
         CHECK(deviceOption.GetNumber() == 1 && alarmOption.GetTimeSlot1() == 4 &&
               disinfectionOption.GetCount() == 0, "2.2.9: > 로 옮겨 MENU → 완전 초기화(기본값으로)");
+        CHECK(disinfectionOption.GetSimultaneousDisinfectionDelay() == 6, "12-18: 동시소독 딜레이 기본값 6분(종전 3분)");
     }
 
     // ── [2.2.9] 같은 판이어도 전원 켤 때 RIGHT 을 누르고 있으면 다시 고를 수 있다(유지 뒤 되돌릴 길) ──
@@ -173,6 +176,46 @@ int main()
         tlog("  SELECT 유지: no=%d 홈=%d\n", deviceOption.GetNumber(), lcd_has("R-O"));
         CHECK(deviceOption.GetNumber() == 8, "2.2.9: SELECT → 설정 유지");
         CHECK(lcd_has("R-O") && !lcd_has("Number"), "2.2.9: SELECT 를 누른 채여도 홈으로 — 설정 메뉴에 갇히지 않는다");
+    }
+
+    // ── [12-18] 설정 유지 물음은 5초 — 무응답이면 5초 뒤 유지(종전 10초) ──
+    {
+        buttons_script("");
+        hard_reset(false, 0);                          // 같은 판 · 안 물음 — 부팅 자체에 드는 시간의 기준
+        uint32_t t0 = g_ms;
+        hard_reset(false, 0);
+        const uint32_t base = g_ms - t0;
+        deviceOption.SetNumber(7);
+        EEPROM.put((int)4088, (uint32_t)0);            // 새 판 첫 부팅(쓰던 기기) → 물음
+        logs_clear();
+        buttons_script("");                            // 아무것도 안 누름
+        t0 = g_ms;
+        hard_reset(false, 0);
+        const uint32_t asked = g_ms - t0 - base;
+        tlog("  물음 무응답: 기준 %lums · 물음 %lums · no=%d\n", (unsigned long)base, (unsigned long)asked, deviceOption.GetNumber());
+        CHECK(lcd_has("Keep settings") && lcd_has("MENU=OK  5s") && !lcd_has("10s") && deviceOption.GetNumber() == 7 &&
+                  asked >= 5000 && asked < 5600,
+              "12-18: 설정 유지 물음은 5초(화면 5s부터) — 무응답이면 5초 뒤 유지(종전 10초)");
+    }
+
+    // ── [12-18] 판을 올릴 때 한 번 — 유지를 골라도 동시소독 딜레이는 6분 · 그 뒤 바꾼 값은 다음 판에서도 그대로 ──
+    {
+        EEPROM.update(4087, 0);                        // 2.2.44 에서 올라온 기기(표지 없음)
+        disinfectionOption.SetSimultaneousDisinfectionDelay(10);
+        deviceOption.SetNumber(4);
+        EEPROM.put((int)4088, (uint32_t)0);            // 새 판 첫 부팅 → 물음 → 무응답 = 유지
+        buttons_script("");
+        hard_reset(false, 0);
+        const uint8_t d1 = disinfectionOption.GetSimultaneousDisinfectionDelay();
+        const int n1 = deviceOption.GetNumber();
+        disinfectionOption.SetSimultaneousDisinfectionDelay(9);   // 그 뒤 메뉴·설정기로 바꿈
+        EEPROM.put((int)4088, (uint32_t)0);            // 또 다음 판
+        buttons_script("");
+        hard_reset(false, 0);
+        const uint8_t d2 = disinfectionOption.GetSimultaneousDisinfectionDelay();
+        tlog("  판 올림: 딜레이 10 → %u (번호 %d) · 다음 판: 9 → %u · 표지=0x%02X\n", d1, n1, d2, EEPROM.read(4087));
+        CHECK(d1 == 6 && n1 == 4, "12-18: 판 올림 첫 부팅은 유지를 골라도 딜레이 6분(다른 설정은 그대로)");
+        CHECK(d2 == 9, "12-18: 한 번만 — 그 뒤 바꾼 딜레이는 다음 판에서도 그대로");
     }
 
     // ── [회귀] 버튼을 안 누르고 켜면 묻지 않는다(같은 판) ──

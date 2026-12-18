@@ -40,7 +40,14 @@ static int32_t run_s(const SimCard &t)   // 태그의 소독 시작→종료(초
     return (DefaultRtc::ToDateTime(get_ldt(t, SECTOR6_DISINFECTION_END)) -
             DefaultRtc::ToDateTime(get_ldt(t, SECTOR5_DISINFECTION_START))).totalseconds();
 }
-static void at(int h, int m, int s) { rtc_set(rel_date(h, m, s)); }
+// 시계를 그 시각으로 — 앞으로 가면 실제 시간도 그만큼(최대 5초) 흐른다(시계만 건너뛰면 '성공음 뒤 2초'(12-18 RAM 표지) 안으로 읽힌다)
+static void at(int h, int m, int s)
+{
+    const DateTime t = rel_date(h, m, s);
+    const int32_t d = (t - rtc_now_sim()).totalseconds();
+    if (d > 0) sim_advance_ms((uint32_t)(d > 5 ? 5 : d) * 1000UL);
+    rtc_set(t);
+}
 
 int main()
 {

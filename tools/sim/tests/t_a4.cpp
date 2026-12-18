@@ -166,7 +166,7 @@ int main()
         // ④-c 등록키 값에 마커 문자열('G3')이 들어 있어도 앞의 마커를 집는다(첫 일치).
         const char p5[] = "G10000;G22026;9;25;5;11;0;0;G3G3PAT;\xB0\xA1;G4EGD;;;G5;";
         serial_inject(p5, sizeof(p5) - 1); GUARDED(serialEvent()); run_loops(2);
-        static SimCard e;
+        SimCard &e = d;   // d 를 돌려쓴다(fresh_scope 가 통째로 새로 만든다) — 정적 RAM 관문(12-18 표지 12바이트로 넘침)
         fresh_scope(e, 0x2C, 32);
         touch(e);
         tlog("  ④-c 값에 G3: 환자키=[%.6s]\n", (const char *)e.data[SECTOR2_PATIENT_KEY]);

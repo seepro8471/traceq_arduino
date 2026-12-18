@@ -18,6 +18,8 @@ public:
     void SetMaximumCount(int maximumCount);
 
     // 두 Set 은 int 로 받아 범위(0~120 / 0~2)를 먼저 자르고 1바이트로 저장한다.
+    /// 동시소독 딜레이 기본 6분(사장님 12-18 · 종전 3분) — 세척관리 [소독기 설정] 처음 값과 같게 · 2.2.45 판 올림 때 한 번 이 값으로(main).
+    static constexpr uint8_t kDefaultSimultaneousDelay{6};
     uint8_t GetSimultaneousDisinfectionDelay() const;
     void    SetSimultaneousDisinfectionDelay(int delay);
 
@@ -55,7 +57,7 @@ protected:
 private:
     mutable int           mCount{0};
     mutable int           mMaximumCount{30};
-    mutable uint8_t       mSimultaneousDelay{3};
+    mutable uint8_t       mSimultaneousDelay{kDefaultSimultaneousDelay};
     mutable uint8_t       mSimultaneousSlot{1};
     mutable int           mClearCount{0};
     mutable LocalDateTime mClearDateTime{};

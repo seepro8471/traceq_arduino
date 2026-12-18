@@ -162,6 +162,7 @@ int main()
         touch(f, 1, 4);
         const DateTime s5 = DefaultRtc::ToDateTime(get_ldt(f, SECTOR2_WASHING_START));
         const bool started5 = get_process(f).Rewrite == 1 && rtc.HasAlarm(1);
+        sim_advance_ms(2100);   // 실제 시간도 2초 넘게 — '성공음 뒤 2초'(12-18 RAM 표지)를 빼고 태그 창만 본다
         rtc_set(DateTime(s5.unixtime() + 1));
         touch(f);
         const int32_t dur5 = (DefaultRtc::ToDateTime(get_ldt(f, SECTOR3_WASHING_END)) -
@@ -171,6 +172,7 @@ int main()
         fresh(f, 0x2A, 30);
         touch(f, 1, 4);
         const DateTime s6 = DefaultRtc::ToDateTime(get_ldt(f, SECTOR2_WASHING_START));
+        sim_advance_ms(2100);   // 위와 같다(태그 창만)
         rtc_set(DateTime(s6.unixtime() + 2));
         touch(f);
         const int32_t dur6 = (DefaultRtc::ToDateTime(get_ldt(f, SECTOR3_WASHING_END)) -

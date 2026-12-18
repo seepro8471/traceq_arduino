@@ -218,6 +218,12 @@ def main():
     check(kept and not win.btn_write.isEnabled(), '[04] 해제 뒤에 배달된 응답은 폼도 [설정 저장] 도 건드리지 않는다')
     win._do_reset_defaults()
     check(win.btn_write.isEnabled() and win.num_spin.value() == 1, '[04] [초기값으로 설정] 은 일부러 채운 것이라 저장을 켠다')
+    import re
+    with open(os.path.join(HERE, '..', 'lib', 'TraceQ_Arduino', 'src', 'TraceQ_Arduino', 'data', 'nvm', 'DisinfectionOption.hpp'),
+              encoding='utf-8') as f:
+        m = re.search(r'kDefaultSimultaneousDelay\{(\d+)\}', f.read())
+    check(m is not None and win.df_delay_spin.value() == int(m.group(1)) == 6,
+          '[04] [초기값으로 설정] 의 동시소독 딜레이 = 펌웨어 기본값(6분 · 사장님 12-18)')
 
     # [05] 보내는 시각 - 칸이 묵어 있어도 누르는 순간의 PC 시각
     stale = QDateTime.currentDateTime().addSecs(-25)

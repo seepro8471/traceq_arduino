@@ -22,7 +22,7 @@
 // 펌웨어 도장(uint32) 저장 주소 — 옵션 영역(0~177) 밖.
 // 저장된 도장 ≠ 현재 펌웨어 도장이면 "새 펌웨어의 첫 부팅"으로 판단한다 (2.2.3, 사용자 확정) —
 // 공장 초기·손상이면 EEPROM 전체(설정값 포함)를 소거하고 기본값을 기록하고, **쓰던 기기면 지울지 묻는다**
-// (2.2.9~ · 10초 무응답 = 유지).
+// (2.2.9~ · 5초 무응답 = 유지 · 12-18 전엔 10초).
 // 1.0의 DATA_NEEDS_INIT(4095) 방식은 구버전이 깔려 있던 기기에서 플래그
 // 자리에 우연히 0이 있으면 초기화를 건너뛰어 "초기화 전용 빌드를 한 번
 // 올렸다가 다시 올리는" 이중 작업이 필요했다 — 도장 방식은 어떤 이전
@@ -34,6 +34,10 @@
 //  건드리면 초기화가 도는 비결정적 규칙이었다. 버전 기준이면 규칙이 명확하다:
 //  **버전을 올린 펌웨어를 올리면 첫 부팅에 초기화(쓰던 기기면 묻는다), 같은 버전 재업로드는 설정 유지.**
 constexpr uint16_t FIRMWARE_STAMP_ADDR{4088};
+// 판 올림 1회 고침 표지(사장님 12-18) — 이 값이 아니면 "동시소독 딜레이 6분" 을 아직 안 한 기기. 옵션(0~177)·도장(4088~) 밖이고
+//  1.4.1 도 안 쓰는 자리 · 공장값 0xFF·소거값 0 과 다른 값.
+constexpr uint16_t MIGRATION_ADDR{4087};
+constexpr uint8_t  kMigratedDelay6{0x45};
 
 static uint32_t firmware_stamp()
 {
@@ -98,8 +102,9 @@ static bool __attribute__((noinline)) right_held_at_boot()
 }
 
 // 새 판 첫 부팅(또는 켤 때 RIGHT)에 쓰던 기기면 — 설정을 지울지 묻는다. 조작은 리더기 메뉴와 같다: `<` `>` 로 고르고 MENU 로 확정.
-// 10초 무응답이면 유지(안전한 쪽). 1.4.1 과 EEPROM 주소가 같아 유지하면 기기번호·세척시간·담당자·
+// 5초 무응답이면 유지(안전한 쪽 · 사장님 12-18 · 종전 10초). 1.4.1 과 EEPROM 주소가 같아 유지하면 기기번호·세척시간·담당자·
 // 소독 횟수·액교환일이 그대로 남는다.
+constexpr uint8_t kKeepAskSec{5};   // 물음 시간(초) — 업로더 안내 문구(traceq_fw_upload.py)와 같게
 static bool __attribute__((noinline)) ask_erase_settings()
 {
     lcd.init();
@@ -114,7 +119,7 @@ static bool __attribute__((noinline)) ask_erase_settings()
     // 켤 때 눌려 있던 버튼은 한 번 뗄 때까지 무시 — 누른 채로 켜자마자 골라지는 사고를 막는다.
     bool armed = false;
 
-    while (millis() - start < 10000UL)
+    while (millis() - start < kKeepAskSec * 1000UL)
     {
         const bool sel = digitalRead(PIN_SELECT_BUTTON) == LOW;
         const bool lft = digitalRead(PIN_LEFT_BUTTON)   == LOW;
@@ -145,7 +150,7 @@ static bool __attribute__((noinline)) ask_erase_settings()
             ui.Info(0, 1, erase ? F("  Keep settings     ") : F("> Keep settings     "));
             ui.Info(0, 2, erase ? F("> Erase all        ") : F("  Erase all        "));
         }
-        const uint8_t left = static_cast<uint8_t>(10 - (millis() - start) / 1000);
+        const uint8_t left = static_cast<uint8_t>(kKeepAskSec - (millis() - start) / 1000);
         if (left != shownSec)
         {
             shownSec = left;
@@ -219,7 +224,7 @@ void setup()
     if (disinfectionOption.GetClearPending() > DisinfectionOption::kPendingDefault)
         disinfectionOption.SetClearPending(DisinfectionOption::kPendingNone);
 
-    // 새 판(버전)의 첫 부팅 또는 켤 때 RIGHT — 쓰던 기기면 설정을 지울지 묻고(10초 무응답 = 유지), 공장 초기·손상이면
+    // 새 판(버전)의 첫 부팅 또는 켤 때 RIGHT — 쓰던 기기면 설정을 지울지 묻고(5초 무응답 = 유지), 공장 초기·손상이면
     //  묻지 않고 초기화한다.
     uint32_t storedStamp{};
     EEPROM.get(FIRMWARE_STAMP_ADDR, storedStamp);
@@ -267,7 +272,7 @@ void setup()
             }
             // ★타입은 기본값 기록 **전체의 맨 마지막** — HasStoredSettings() 가 타입만 보므로, 도중에 끊기면
             //  '설정 없음' 이 되어 다음 부팅이 묻지 않고 스스로 재소거한다. 앞에 두면 반쯤 기록된 기본값이
-            //  '유지' 로 굳었다(Z1 P3-3 — 무응답 10초는 유지다).
+            //  '유지' 로 굳었다(Z1 P3-3 — 무응답 5초는 유지다).
             deviceOption.Upload();
         }
         else
@@ -283,6 +288,13 @@ void setup()
                     disinfectionOption.SetClearPending(DisinfectionOption::kPendingNone);
                 }
             }
+        }
+        // [사장님 12-18] 판을 올릴 때 한 번 — 저장된 값이 무엇이든(유지를 골라도) 동시소독 딜레이를 6분으로. 표지가 있으면 다시 안 한다
+        //  (그 뒤 메뉴·설정기로 바꾼 값은 다음 판에서도 그대로). 표지는 딜레이 **뒤** — 사이에 끊기면 다음 부팅이 다시 한다.
+        if (EEPROM.read(MIGRATION_ADDR) != kMigratedDelay6)
+        {
+            disinfectionOption.SetSimultaneousDisinfectionDelay(DisinfectionOption::kDefaultSimultaneousDelay);
+            EEPROM.update(MIGRATION_ADDR, kMigratedDelay6);
         }
         EEPROM.put(FIRMWARE_STAMP_ADDR, currentStamp);
     }

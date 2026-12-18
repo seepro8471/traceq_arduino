@@ -197,6 +197,7 @@ int main()
         CHECK(c2b == 0 && disinfectionOption.GetClearCount() == clrCnt + 1,
               "B1 클리어 태그는 그 소독기 횟수를 0 · 클리어 횟수 +1");
 
+        sim_advance_ms(3000);                          // 실제 시간도 흐른다 — 시계만 건너뛰면 '성공음 뒤 2초'(12-18) 안이라 재시작이 된다
         rtc_set(rel_date(13, 42, 0));
         touch(sc);                                     // 이동 처리(1차 종료 + MV=1)
         Process p = get_process(sc);

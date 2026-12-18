@@ -173,6 +173,7 @@ int main()
         logs_clear(); buzz_clear(); touch(b, 1, 4);             // 찢긴 재시작
         const bool werrB = lcd_has("Write Error") && buzz_count(100) == 4;
         b.nackBlock = -1;
+        sim_advance_ms(2000);                                   // 실제 시간도 첫 성공음 뒤 2초 넘게 — 그 안이면 12-18 부터 재시작
         rtc_set(at(b, SECTOR5_DISINFECTION_START, 3));
         logs_clear(); buzz_clear(); touch(b);                   // 창(2초) 밖 재접촉
         const int32_t durB = span_s(b, SECTOR5_DISINFECTION_START, SECTOR6_DISINFECTION_END);
@@ -194,7 +195,7 @@ int main()
         bool pre;
         if (k == 2)
         {
-            rtc_set(rel_date(12, 2, 0)); logs_clear(); buzz_clear(); touch(a);   // 종료(재시작 창 밖)
+            sim_advance_ms(3000); rtc_set(rel_date(12, 2, 0)); logs_clear(); buzz_clear(); touch(a);   // 종료(재시작 창 밖 · 실제 시간도 성공음 뒤 2초 밖)
             pre = buzz_count(50) == 1 && !rtc.HasAlarm(2);
         }
         else
@@ -220,6 +221,7 @@ int main()
 
     // ── C1 사실(19차 정정): 세척 시작이 **성공한 뒤** 2초 안에 한 번 더 읽힌 접촉(재시작)이 어디서 끊기든, 창 밖 재접촉은 종료가 된다 ──
     //  18차까지 "실패음 뒤 종료가 되는 길은 첫 시작의 커밋 확인 절단 1자리뿐" 이라 적었다 — 길이 하나 더 있었다.
+    //  12-18 부터는 첫 성공음 뒤 2초 안의 재접촉이면 재시작 — 아래 표본은 실제 시간도 그 2초를 넘긴다.
     to_type('W');
     {
         uint8_t cuts = 0, ends = 0;
@@ -238,6 +240,7 @@ int main()
             a.removeAfterOps = 0;
             if (!cut) break;
             ++cuts;
+            sim_advance_ms(2000);                               // 실제 시간도 첫 성공음 뒤 2초 넘게 — 그 안이면 12-18 부터 재시작
             rtc_set(at(a, SECTOR2_WASHING_START, 3));
             logs_clear(); buzz_clear(); touch(a);
             const int32_t dur = span_s(a, SECTOR2_WASHING_START, SECTOR3_WASHING_END);

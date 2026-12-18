@@ -767,7 +767,7 @@ class ArduinoConfigurator(QMainWindow):
         출처 (각 NVM 클래스 기본값):
           DeviceOption      : type='W'(세척기), number=1
           AlarmOption       : sound=True, washing_time=4분, df_time=18분
-          DisinfectionOption: max_cnt=30, sim_delay=3분, sim_slot=1, clear_cnt=0
+          DisinfectionOption: max_cnt=30, sim_delay=6분(2.2.45~ · 종전 3분), sim_slot=1, clear_cnt=0
           RecordOption      : patient_check=True
         """
         # 기기 타입 → 세척기 ('W')
@@ -784,7 +784,7 @@ class ArduinoConfigurator(QMainWindow):
 
         # 소독 옵션
         self.df_max_spin.setValue(30)
-        self.df_delay_spin.setValue(3)
+        self.df_delay_spin.setValue(6)     # 펌웨어 kDefaultSimultaneousDelay 와 같게(사장님 12-18 · 시험이 견준다)
         self.df_slot_spin.setValue(1)
         self.df_clear_spin.setValue(0)
 

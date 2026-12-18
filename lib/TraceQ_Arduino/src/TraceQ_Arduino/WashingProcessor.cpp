@@ -4,6 +4,7 @@ void WashingProcessor::WashingProcess(int deviceNumber, const AlarmOption &alarm
                                       const ManagerOption &managerOption, const RecordOption &recordOption,
                                       DefaultRtc &rtc, LcdPrinter &printer)
 {
+    expire_started();
     if (is_valid(recordOption, managerOption, printer) <= 0) return;
     bool isEnd = (mCachedProcess.Rewrite == 1);
 
@@ -23,7 +24,7 @@ void WashingProcessor::WashingProcess(int deviceNumber, const AlarmOption &alarm
             printer.CustomWarning(0, 2, 100, 4, F("Read Error"));   // 판정 불가 — 알람·기록 그대로, 다시 대게
             return;
         }
-        if (just) { isEnd = false; isRestart = true; }
+        if (just || started_here_just_now(mCachedTag.Number)) { isEnd = false; isRestart = true; }   // 태그 창 또는 성공음 뒤 2초(12-18)
     }
 
     if (isEnd)
@@ -56,6 +57,7 @@ void WashingProcessor::WashingProcess(int deviceNumber, const AlarmOption &alarm
         printer.CustomWarning(0, 2, 400, 2, F("No Patient Info"));
     else
         util_buzzer();
+    if (!isEnd) note_started(mCachedTag.Number);   // 성공한 시작·재시작 — 소리가 끝난 지금부터 2초(사장님 12-18)
 }
 
 // [5차 판정 · 재론 금지] Status==2 레거시 갈래의 Clear 셋(블록 8·9·5) 반환 무시 — `ClearSector(15)` 반환만 블록5 소거를

@@ -10,6 +10,7 @@ void DisinfectionProcessor::DisinfectionProcess(
     //  2차·알람·횟수가 조용히 사라졌다(15차 III-C P1 · 같은 기기라 Other Machine 관문도 안 선다). 표시가 사라지는 것은
     //  새 1차 시작(욕조 재운용 · 재시작 창(2초) 안 1차 재시작 포함)과 재부팅뿐(사장님 B2: 액교환 중 새 스코프 끼어들기 없음).
     expire_write_error();   // 만료된 이동 실패 표지는 접촉마다 실제로 지운다(18차 — millis 한 바퀴 뒤 되살아남 방지)
+    expire_started();
     printer.Info(0, 2, F("       "));   // 앞 접촉의 그룹 표시를 지운다 — 그 7칸만(다른 문구는 제 줄을 스스로 지운다)
     int8_t shownGroup = 0;              // 이번 접촉이 시작이고 동시소독이면 1·2
     const int8_t valid = is_valid(recordOption, managerOption, printer);
@@ -86,7 +87,7 @@ void DisinfectionProcessor::DisinfectionProcess(
         }
         // ★[16차] 재시작은 **같은 기기**에서만(A2 재확인의 형제) — 창 안에 다른 기기에 대면 Other Machine 앞에서 그 기기로
         //  조용히 재시작돼 시작 기기가 바뀌었다(옛 기기 횟수 +1·알람 잔존). 다른 기기면 아래 종료 갈래 → Other Machine.
-        if (just && mCachedProcess.MachineNumber == deviceNumber)
+        if ((just || started_here_just_now(mCachedTag.Number)) && mCachedProcess.MachineNumber == deviceNumber)   // 태그 창 또는 성공음 뒤 2초(12-18)
         {
             simultaneously = false;
             isEnd = false;
@@ -238,6 +239,7 @@ void DisinfectionProcessor::DisinfectionProcess(
 
     // 태그에 적은 그룹 번호를 3행에 남긴다(사장님 12-15) — 위 경고들이 3행을 지우므로 맨 끝에.
     if (shownGroup != 0) printer.Info(0, 2, shownGroup == 2 ? F("Group 2") : F("Group 1"));
+    if (!reconfirmed && !isEnd) note_started(mCachedTag.Number);   // 성공한 시작·재시작 — 소리가 끝난 지금부터 2초(사장님 12-18)
 }
 
 // [5차 판정 · 재론 금지] 1.0 과 같은 설계라 둔다: ③ 태그의 소독 칸은 둘뿐 — 이동해 온 스코프는 다시 이동하지 않는다

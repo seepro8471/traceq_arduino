@@ -197,7 +197,7 @@ def _reader_clock(info):
 def sync_clock(port, opener=_open_port, now=datetime.now, sleep=time.sleep, clock=time.monotonic) -> str:
     """리더기 시계(RTC)를 이 PC 의 현재 시각으로 맞춘다 — 업로드 직후 한 번(사장님 10-11).
 
-    리더기는 새 판 첫 부팅 때 'Keep settings?' 를 최대 10초 띄우고 그동안 명령을 읽지 않는다(바이트는 리더기 수신
+    리더기는 새 판 첫 부팅 때 'Keep settings?' 를 최대 5초(12-18 전 판은 10초) 띄우고 그동안 명령을 읽지 않는다(바이트는 리더기 수신
     버퍼에 쌓인다). 그래서 먼저 설정 읽기(cfg_get_config)를 보내 **응답이 올 때**(= 부팅이 끝났을 때) 그 순간의 PC
     시각을 보낸다 — 미리 보내면 기다린 만큼 늦은 시각이 들어간다. 시각 명령에는 시리얼 응답이 없으므로(리더기는 긴 삐
     1회 + 화면 `updated`) 뒤이은 설정 읽기 응답의 `device_date_time`(리더기의 지금 시계 · 펌웨어 2.2.36 부터)을 PC 시각과
@@ -222,7 +222,7 @@ def sync_clock(port, opener=_open_port, now=datetime.now, sleep=time.sleep, cloc
         sleep(2.0)
         ser.reset_input_buffer()
         info = None
-        for wait_s in (25.0, 15.0):   # 첫 판: Keep settings 10초 + 화면 초기화 · 둘째 판: 첫 바이트가 사라졌을 때
+        for wait_s in (25.0, 15.0):   # 첫 판: Keep settings 5초(옛 판 10초) + 화면 초기화 · 둘째 판: 첫 바이트가 사라졌을 때
             ser.write(_frame({'cmd': 'cfg_get_config'}))
             info = _wait_config(ser, wait_s, clock)
             if info is not None:
@@ -337,15 +337,15 @@ def main() -> int:
 
     print('[완료] 업로드가 끝났습니다.')
     print()
-    print('★ 지금 리더기 화면을 보십시오 - 설정을 그대로 둘지 묻습니다 (10초 안에 고르십시오).')
+    print('★ 지금 리더기 화면을 보십시오 - 설정을 그대로 둘지 묻습니다 (5초 안에 고르십시오).')
     print()
     print('      Keep settings?')
     print('    > Keep settings      <- 설정 유지')
     print('      Erase all             완전 초기화')
-    print('    <>move  MENU=OK  7s')
+    print('    <>move  MENU=OK  4s')
     print()
     print('   · `<` `>` 로 고르고 MENU 를 눌러 확정합니다 (리더기 메뉴와 같은 조작).')
-    print('   · 아무것도 누르지 않으면 10초 뒤 "설정 유지" 로 넘어갑니다.')
+    print('   · 아무것도 누르지 않으면 5초 뒤 "설정 유지" 로 넘어갑니다.')
     print('   · 유지하면 기기 타입·번호·세척시간·담당자·소독 횟수·액교환일이 그대로 남습니다.')
     print('   · 완전 초기화를 고르면 기본값(타입 W, 번호 1)이 되니 다시 설정해야 합니다.')
     print()

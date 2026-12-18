@@ -42,6 +42,15 @@ protected:
     {
         if (mFailScope == scope) mFailMs = millis() - (kFailWindowMs - kReconfirmWindowSec * 1000UL);
     }
+    /// 이 기기에서 **성공한 시작**의 소리가 끝난 순간(RAM 한 칸) — 그 뒤 2초 안에 같은 스코프를 다시 대면 종료가 아니라 재시작(사장님 12-18).
+    /// 태그 시각 창(started_just_now)은 시작을 찍은 순간부터 초 단위로 재서, 쓰기·소리 시간만큼 줄어 소리 뒤 1초 남짓에도 종료가 됐다.
+    /// 둘 중 하나면 재시작 · 재부팅 뒤엔 태그 창만 남는다 · 접촉마다 만료를 지운다(millis 한 바퀴 뒤 되살아남 방지).
+    void note_started(int16_t scope) { mStartedScope = scope; mStartedMs = millis(); }
+    bool started_here_just_now(int16_t scope) const
+    {
+        return mStartedScope >= 0 && mStartedScope == scope && (millis() - mStartedMs) < kRestartWindowSec * 1000UL;
+    }
+    void expire_started() { if (mStartedScope >= 0 && (millis() - mStartedMs) >= kRestartWindowSec * 1000UL) mStartedScope = -1; }
     static constexpr uint32_t kFailWindowMs{10000UL};
     /// 더블터치 재시작 창(초) — **2초**(사장님 10-09 · 15차 A3 의 10초를 되돌림). 이동 재확인의 섹터6 시각 창도 2초(튐 방지 · 따로 둔 상수).
     static constexpr uint8_t kRestartWindowSec{2};
@@ -69,4 +78,6 @@ private:
     bool mDisposabilityFlag{false};
     int16_t  mFailScope{-1};   // 직전 Write Error 스코프 번호(없으면 -1)
     uint32_t mFailMs{0};
+    int16_t  mStartedScope{-1};   // 직전 성공한 시작의 스코프 번호(없으면 -1)
+    uint32_t mStartedMs{0};
 };

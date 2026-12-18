@@ -522,6 +522,7 @@ int main()
         set_process(sc, Process{0, 0, 0, 0, 0, false, 0, 0});
         rtc_set(rel_date(11, 0, 0));
         touch(sc);                                       // 시작 11:00
+        sim_advance_ms(3000);                            // 실제 시간은 흐른다(성공음 뒤 2초 = 12-18 RAM 표지 밖) — 시계만 되돌린 것을 본다
         rtc_set(rel_date(10, 59, 59));                   // 1초 되돌림 → 태그의 시작이 미래
         logs_clear();
         touch(sc);
