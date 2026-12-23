@@ -147,6 +147,8 @@ public:
     /// 현재 태그 세션 종료. HaltA + StopCrypto1 + 캐시 무효화.
     /// forgetFailed: 끝내 실패한 읽기·쓰기가 있던 세션이면 UID 를 잊어, 뗐다 다시 댄 같은 태그를 새 접촉으로 잡는다(main 운영 루프 · 2.2.42).
     void EndSession(bool forgetFailed = false);
+    /// 이 세션에 끝내 실패한 읽기·쓰기가 있었나 — EndSession 이 내리므로 그 앞에서 본다.
+    bool SessionFailed() const { return mSessionFailed; }
 
     /// AccessKey 변경 (KEY_B). 기본은 1.0과 동일 값.
     void SetAccessKey(const uint8_t key[6]);

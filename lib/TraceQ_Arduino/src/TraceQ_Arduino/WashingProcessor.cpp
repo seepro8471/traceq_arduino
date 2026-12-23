@@ -4,7 +4,6 @@ void WashingProcessor::WashingProcess(int deviceNumber, const AlarmOption &alarm
                                       const ManagerOption &managerOption, const RecordOption &recordOption,
                                       DefaultRtc &rtc, LcdPrinter &printer)
 {
-    expire_started();
     if (is_valid(recordOption, managerOption, printer) <= 0) return;
     bool isEnd = (mCachedProcess.Rewrite == 1);
 
@@ -24,7 +23,7 @@ void WashingProcessor::WashingProcess(int deviceNumber, const AlarmOption &alarm
             printer.CustomWarning(0, 2, 100, 4, F("Read Error"));   // 판정 불가 — 알람·기록 그대로, 다시 대게
             return;
         }
-        if (just || started_here_just_now(mCachedTag.Number)) { isEnd = false; isRestart = true; }   // 태그 창 또는 성공음 뒤 2초(12-18)
+        if (just || started_here_just_now(mCachedTag.Number)) { isEnd = false; isRestart = true; }   // 태그 창 또는 소리(성공음·실패음) 뒤 2초(12-18 · 12-23)
     }
 
     if (isEnd)
@@ -45,6 +44,7 @@ void WashingProcessor::WashingProcess(int deviceNumber, const AlarmOption &alarm
         if (!washing_start(deviceNumber, alarmOption, rtc, isRestart))
         {
             printer.CustomWarning(0, 2, 100, 4, F("Write Error"));
+            note_started(mCachedTag.Number);   // 실패음 뒤 2초 안에 다시 대면 재시작(사장님 12-23)
             return;
         }
         consume_disposability();   // 일회성 담당자는 커밋된 시작에만 쓰인다

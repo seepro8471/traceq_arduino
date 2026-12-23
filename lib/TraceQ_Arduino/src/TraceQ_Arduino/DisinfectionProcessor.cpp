@@ -10,7 +10,6 @@ void DisinfectionProcessor::DisinfectionProcess(
     //  2차·알람·횟수가 조용히 사라졌다(15차 III-C P1 · 같은 기기라 Other Machine 관문도 안 선다). 표시가 사라지는 것은
     //  새 1차 시작(욕조 재운용 · 재시작 창(2초) 안 1차 재시작 포함)과 재부팅뿐(사장님 B2: 액교환 중 새 스코프 끼어들기 없음).
     expire_write_error();   // 만료된 이동 실패 표지는 접촉마다 실제로 지운다(18차 — millis 한 바퀴 뒤 되살아남 방지)
-    expire_started();
     printer.Info(0, 2, F("       "));   // 앞 접촉의 그룹 표시를 지운다 — 그 7칸만(다른 문구는 제 줄을 스스로 지운다)
     int8_t shownGroup = 0;              // 이번 접촉이 시작이고 동시소독이면 1·2
     const int8_t valid = is_valid(recordOption, managerOption, printer);
@@ -87,7 +86,7 @@ void DisinfectionProcessor::DisinfectionProcess(
         }
         // ★[16차] 재시작은 **같은 기기**에서만(A2 재확인의 형제) — 창 안에 다른 기기에 대면 Other Machine 앞에서 그 기기로
         //  조용히 재시작돼 시작 기기가 바뀌었다(옛 기기 횟수 +1·알람 잔존). 다른 기기면 아래 종료 갈래 → Other Machine.
-        if ((just || started_here_just_now(mCachedTag.Number)) && mCachedProcess.MachineNumber == deviceNumber)   // 태그 창 또는 성공음 뒤 2초(12-18)
+        if ((just || started_here_just_now(mCachedTag.Number)) && mCachedProcess.MachineNumber == deviceNumber)   // 태그 창 또는 소리(성공음·실패음) 뒤 2초(12-18 · 12-23)
         {
             simultaneously = false;
             isEnd = false;
@@ -206,6 +205,7 @@ void DisinfectionProcessor::DisinfectionProcess(
                                 alarmOption, disinfectionOption, rtc))
         {
             printer.CustomWarning(0, 2, 100, 4, F("Write Error"));
+            note_started(mCachedTag.Number);   // 실패음 뒤 2초 안에 다시 대면 재시작(사장님 12-23) — 빠진 횟수는 그 재시작이 올린다
             return;
         }
         consume_disposability();   // 일회성 담당자는 커밋된 시작에만 쓰인다
@@ -215,7 +215,8 @@ void DisinfectionProcessor::DisinfectionProcess(
         //  감수했는데, 창 안 재접촉은 재시작이 되어 리더가 알 수 있다. 창은 10-09 부터 2초 — 찢긴 커밋 뒤 재접촉이 창 안에 드는 것은
         //  실패음이 끝나고 곧바로 댈 때뿐이다(18차 시뮬: 실패 접촉 시작 뒤 1.2초면 초 위상의 78% · 1.4초 58% · 1.7초 28% · 실물은 더 낮다).
         //  창 밖이면 종료가 되어 횟수 −1 이 남는다(사장님 10-09 감수). 과다 쪽 대가(창 안 재부팅 뒤 더블터치 · X·Y·X)는 2초 창에선 사실상 안 닿는다.
-        //  [17차 판정 · 재론 금지] "시작 커밋 확인 실패 표지" 로 정확히 세는 안은 쓰지 않는다(상태를 늘린다 · 재부팅 뒤 과소).
+        //  [사장님 12-23] 실패음이 끝난 뒤 2초 안도 창 안이다(실패한 시작의 note_started) — 횟수 −1 은 그보다 늦은 재접촉에만 남는다.
+        //   (17차에 안 쓴 "시작 커밋 확인 실패 표지" 와 달리 상태를 안 늘린다 — 12-18 의 표지를 같이 쓴다)
         if (isRestart && !ramKnew && !isGuest) disinfectionOption.IncrementCount();
         if (isGuest) set_guest(mCachedTag.Number);
         else         set_host(mCachedTag.Number, rtc.GetCurrentDateTime());
@@ -332,11 +333,11 @@ bool DisinfectionProcessor::disinfection_start(
     // (창 안에 두 번 대면 소독 1회에 횟수 2가 되던 것 — 2.2.5 수정 · 창은 2초 · 15차에 10초였다가 사장님 10-09 로 2초).
     // [8차 판정 · 재론 금지] 커밋(위 write_process)이 확인 읽기에서 끊기면 여기까지 오지 못해 횟수가 안 오른다.
     //  16차 사실: 창(2초) 안 재접촉은 재시작이 되고, RAM 이 이 스코프를 모르면 호출자가 그 횟수를 올린다 — 창을 넘긴
-    //  재접촉은 종료가 되어 횟수 −1 이 남는다(액교환 주기가 1회 늦어진다 · CC2 P3-2 · 10-09 2초 창에선 이쪽이 대부분).
+    //  재접촉은 종료가 되어 횟수 −1 이 남는다(액교환 주기가 1회 늦어진다 · CC2 P3-2). 12-23 부터 창은 실패음이 끝난 때부터 2초다.
     //  순서를 바꾸면 **실패한 시작도 횟수를 올린다** — 그쪽이 더 나쁘다(횟수는 액교환 주기의 근거다).
     // [10차 판정 · 재론 금지] 같은 창에서 **횟수만 빠지는 게 아니다** — 호출자의 커밋 뒤 부수효과(host/guest
     //  슬롯·일회성 담당자 소모·알람)도 건너뛴다. 창 안 재접촉(재시작)은 이것들과 횟수를 되찾는다(16차). 재접촉이 없거나
-    //  **창(2초 · 10-09) 밖이면**(실패음 뒤 재접촉의 다수 — 종료로 처리된다 · 18차 실측 24판 중 14)
+    //  **창(실패음이 끝난 뒤 2초 · 12-23) 밖이면**(종료로 처리된다)
     //  동시소독 시간창 안 둘째 스코프가 host 로 기록돼 **PC 대장에 그룹0001 행이 둘**(한 배치가 2회)로 남는다
     //  (시작 동작 28 중 커밋 뒤 1자리 · EE2 실측 · 16차 IV-I 재측정).
     //  ★사장님 현장 사실(09-27): **동시소독을 쓰는 병원이 많다**(소독만 2개 동시 · 설정기 '동시소독 슬롯'=2).

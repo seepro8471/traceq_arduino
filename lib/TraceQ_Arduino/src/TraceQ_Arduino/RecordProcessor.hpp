@@ -44,13 +44,17 @@ protected:
     }
     /// 이 기기에서 **성공한 시작**의 소리가 끝난 순간(RAM 한 칸) — 그 뒤 2초 안에 같은 스코프를 다시 대면 종료가 아니라 재시작(사장님 12-18).
     /// 태그 시각 창(started_just_now)은 시작을 찍은 순간부터 초 단위로 재서, 쓰기·소리 시간만큼 줄어 소리 뒤 1초 남짓에도 종료가 됐다.
-    /// 둘 중 하나면 재시작 · 재부팅 뒤엔 태그 창만 남는다 · 접촉마다 만료를 지운다(millis 한 바퀴 뒤 되살아남 방지).
+    /// 둘 중 하나면 재시작 · 재부팅 뒤엔 태그 창만 남는다.
     void note_started(int16_t scope) { mStartedScope = scope; mStartedMs = millis(); }
     bool started_here_just_now(int16_t scope) const
     {
         return mStartedScope >= 0 && mStartedScope == scope && (millis() - mStartedMs) < kRestartWindowSec * 1000UL;
     }
-    void expire_started() { if (mStartedScope >= 0 && (millis() - mStartedMs) >= kRestartWindowSec * 1000UL) mStartedScope = -1; }
+    /// [사장님 12-23] 실패음 뒤 2초 안에 다시 대도 재시작 — 실패한 시작도 표지를 세운다(커밋이 닿고 확인만 끊긴 것일 수 있다. 안 닿았으면
+    /// 태그가 '시작 전' 이라 표지와 무관하게 새 시작) · 표지가 살아 있던 접촉이 읽다가 실패하면 실패음이 끝난 때부터 다시 2초.
+    /// main 이 접촉 머리에서 Expire, 실패한 접촉의 끝에서 Renew 를 부른다 — 머리에서 안 지우면 묵은 표지가 되살아난다.
+    void ExpireStarted() { if (mStartedScope >= 0 && (millis() - mStartedMs) >= kRestartWindowSec * 1000UL) mStartedScope = -1; }
+    void RenewStarted() { if (mStartedScope >= 0) mStartedMs = millis(); }
     static constexpr uint32_t kFailWindowMs{10000UL};
     /// 더블터치 재시작 창(초) — **2초**(사장님 10-09 · 15차 A3 의 10초를 되돌림). 이동 재확인의 섹터6 시각 창도 2초(튐 방지 · 따로 둔 상수).
     static constexpr uint8_t kRestartWindowSec{2};
@@ -78,6 +82,6 @@ private:
     bool mDisposabilityFlag{false};
     int16_t  mFailScope{-1};   // 직전 Write Error 스코프 번호(없으면 -1)
     uint32_t mFailMs{0};
-    int16_t  mStartedScope{-1};   // 직전 성공한 시작의 스코프 번호(없으면 -1)
+    int16_t  mStartedScope{-1};   // 직전 시작(성공 · 실패)의 스코프 번호(없으면 -1)
     uint32_t mStartedMs{0};
 };

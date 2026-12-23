@@ -162,7 +162,8 @@ int main()
         tap(a, "떠난 다음 태그");
         const uint32_t nextMs = g_ms - t0;
         tlog("  정상 접촉 %lums · 떠난 다음 접촉 %lums\n", (unsigned long)normalMs, (unsigned long)nextMs);
-        CHECK(started(a) && nextMs == normalMs, "떠난 다음 태그 = 새 세션(정상 접촉과 같은 시간 · 재시도 없음)");
+        // 가짜 millis 는 부를 때마다 1ms 간다 — 시계를 몇 번 더 읽는 차이는 넘기고, 100ms 재시도가 끼었는지만 본다.
+        CHECK(started(a) && nextMs < normalMs + 50, "떠난 다음 태그 = 새 세션(정상 접촉과 같은 시간 · 재시도 없음)");
     }
 
     // 다른 태그가 함께 있으면 A 의 세션을 그 태그에 이어 쓰지 않는다(같은 UID 만) — B 는 종전처럼 제 접촉으로 따로 처리된다.

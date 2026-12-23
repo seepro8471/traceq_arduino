@@ -314,6 +314,20 @@ void setup()
     util_buzzer();
 }
 
+// 접촉을 끝낸다 — HaltA + StopCrypto1 보장. 실패한 접촉이면 같은 태그를 다시 대면 새 접촉(2.2.42)이고, 살아 있던 시작 표지는
+//  실패음이 끝난 지금부터 다시 2초(사장님 12-23).
+static void end_contact()
+{
+#ifndef READER_MODE
+    if (rfid.SessionFailed())
+    {
+        washingProcessor.RenewStarted();
+        disinfectionProcessor.RenewStarted();
+    }
+#endif
+    rfid.EndSession(true);
+}
+
 void loop()
 {
 #ifndef READER_MODE
@@ -433,6 +447,11 @@ void loop()
     // 태그 폴링 — 새 태그만 처리.
     if (rfid.Poll() != RfidController::TagStatus::Connected) return;
     sReaderTouched = true;   // 이 loop 가 끝난 뒤 한동안은 리더 상태 줄을 내지 않는다(loop 머리)
+#ifndef READER_MODE
+    // 만료된 시작 표지는 접촉 머리에서 지운다 — 남겨 두면 이 접촉이 실패할 때 end_contact 가 되살린다(millis 한 바퀴도 막는다).
+    washingProcessor.ExpireStarted();
+    disinfectionProcessor.ExpireStarted();
+#endif
 
     // Company 검사 (회사 코드 일치 여부).
     Company company{};
@@ -456,7 +475,7 @@ void loop()
                 ui.Info_cstr(0, 3, "     ");   // 앞 건의 스코프 번호를 지운다 — print_tag_number 의 형제(14차 II-G P3-3)
                 ui.CustomDebug(0, 2, 100, 4, RfidResultName(companyRead));   // 읽기 실패 = 실패음(다시 대면 됨)
             }
-            rfid.EndSession(true);
+            end_contact();
             return;
         }
     }
@@ -545,8 +564,7 @@ void loop()
     }
 #endif
 
-    // 항상 세션 종료 — HaltA + StopCrypto1 보장. 실패한 접촉이면 같은 태그를 다시 대면 새 접촉(2.2.42).
-    rfid.EndSession(true);
+    end_contact();   // 항상 세션 종료
 }
 
 // Arduino 코어가 loop() 사이에 수신 데이터가 있으면 호출한다.

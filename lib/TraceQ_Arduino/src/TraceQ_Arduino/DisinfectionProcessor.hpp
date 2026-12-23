@@ -16,6 +16,8 @@ public:
     // (1.0은 washingProcessor에 저장하는 인스턴스 불일치 버그가 있었음)
     using RecordProcessor::SaveManagerData;
     using RecordProcessor::ResetDisposability;
+    using RecordProcessor::ExpireStarted;
+    using RecordProcessor::RenewStarted;
 
     void DisinfectionProcess(int deviceNumber, const AlarmOption &alarmOption,
                              DisinfectionOption &disinfectionOption, const ManagerOption &managerOption,

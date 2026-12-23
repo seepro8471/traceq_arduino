@@ -9,6 +9,8 @@ class WashingProcessor : public RecordProcessor
 {
 public:
     using RecordProcessor::ResetDisposability;
+    using RecordProcessor::ExpireStarted;
+    using RecordProcessor::RenewStarted;
     WashingProcessor(Tag &tag, TagSerial &tagSerial, Process &process, RfidController &scanner)
         : RecordProcessor(tag, tagSerial, process, scanner) {}
 
