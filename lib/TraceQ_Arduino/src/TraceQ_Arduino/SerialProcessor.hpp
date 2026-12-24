@@ -60,6 +60,10 @@ public:
     /// Latest 갈래 삭제, 사용자 확정).
     void LoopProcess(LcdPrinter &printer);
 
+    /// [사장님 12-24] `Ok!` 뒤 완료 표시를 못 쓴 스코프를 PC 에 **한 번** 알린다: `Not Complete Write 0012`(세척관리가 "다시 대 주세요").
+    /// main 이 loop 머리마다 부른다. quiet = 접촉 뒤 700ms 조용함 — `Ok!` 와 한 덩이로 붙으면 델파이가 그 기록을 저장하지 않는다.
+    void ReportMissedComplete(bool quiet);
+
     /// 길이 검증된 buffer로부터 ProcessKind 판별.
     ProcessKind GetProcessKind(const char *buffer, size_t length, LcdPrinter &printer);
 
@@ -120,5 +124,10 @@ private:
     /// legacy 덤프 중 블록 읽기 실패 횟수 — 0 이 아니면 전송 데이터가 일부
     /// 0 으로 나갔다는 뜻이라 담당자에게 알려야 한다 (와이어 포맷은 불변).
     uint8_t mLegacyReadFailures{0};
+    /// 완료 표시를 못 쓴 스코프 한 칸(없으면 -1) — 다시 대서 완료되면 내리고, 60초가 지나면 잊는다.
+    static constexpr uint32_t kMissKeepMs{60000UL};
+    int16_t  mMissScope{-1};
+    uint32_t mMissMs{0};
+    bool     mMissSent{false};
     StaticJsonDocument<kFrameBufferSize> mDocument;
 };

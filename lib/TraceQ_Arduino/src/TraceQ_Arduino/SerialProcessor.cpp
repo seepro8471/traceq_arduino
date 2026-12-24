@@ -10,9 +10,15 @@ void SerialProcessor::LoopProcess(LcdPrinter &printer)
         return;
     }
 
-    if (!legacy_loop_process(printer)) return;
+    // [사장님 12-24] 방금 완료 표시 확인에서 끊긴 스코프가 다시 왔는데 공정 칸이 **통째로** 0 이면 그 표시가 닿았던 것이다(PC 는 저장함)
+    //  → 거부(Not W and D) 대신 남은 칸을 마저 지우고 완료음. W·D 만 보면 그 사이 새 환자를 받은 태그(Status=1)의 환자 칸을 지운다.
+    const Process blank{};
+    const bool missed = mMissScope >= 0 && mCachedTag.Number == mMissScope;
+    const bool landed = missed && memcmp(&mCachedProcess, &blank, sizeof(Process)) == 0;
+
+    if (!landed && !legacy_loop_process(printer)) return;
     // 덤프 일부가 0 으로 나갔으면 태그를 지우지 않는다 — 재스캔으로 온전한 덤프를 다시 받게.
-    if (mLegacyReadFailures != 0) return;
+    if (!landed && mLegacyReadFailures != 0) return;
 
     // ★순서: **완료 커밋을 먼저**, 소거를 전부 그 뒤에 (사장님 09-25 판정 — PC 기록을 지키는 쪽).
     //  커밋 전에는 아무것도 안 지워졌으므로, 커밋이 실패해 재접촉하면 2차 덤프가 1차와 **완전히 같다**
@@ -26,13 +32,17 @@ void SerialProcessor::LoopProcess(LcdPrinter &printer)
     //    세척기의 '환자정보 없음' 경고는 사람에게만 알리고 PC 는 Status 를 안 보고 저장한다(9차 정정).
     //  "커밋이 실패해 재접촉하면 2차 덤프가 1차와 같다" 는 `Ok!` 뒤 이탈 18자리 중 커밋 절단 2 에만 맞고, 나머지 16 은 커밋 뒤
     //  소거 절단이다(17차 실측 · 접촉 1초 미만이면 흔히 닿는 자리).
-    if (!commit_dump_done())
+    if (!landed && !commit_dump_done())
     {
         // 커밋 전 — 재접촉이 같은 덤프를 다시 낸다(PC 가 중복으로 거른다). 커밋 쓰기 직후 확인 읽기에서 끊긴 **한 자리**는 커밋이 닿았어도
-        //  리더가 알 수 없어(재읽기도 실패) 여기로 온다 — 재접촉은 Not W and D(PC 는 저장됨) · 소독 시작의 확인 절단 1자리와 같은 부류 · [17차 판정].
+        //  리더가 알 수 없어(재읽기도 실패) 여기로 온다 — 60초 안의 재접촉은 위 landed 가 완료로 받고, 그 뒤·재부팅 뒤엔 Not W and D(17차).
         printer.CustomWarning(0, 2, 100, 4, F("Write Error"));
+        mMissScope = mCachedTag.Number;   // PC 는 이미 "완료" 로 안내했다 — loop 머리가 알린다(ReportMissedComplete)
+        mMissMs = millis();
+        mMissSent = false;
         return;
     }
+    if (missed) mMissScope = -1;
     // ★[17차 판정 · 사장님이 뒤집을 수 있음] 커밋 뒤 소거가 **접촉이 끊겨** 실패한 것은 **완료음** — PC 는 저장했고(`Ok!` + "완료" 음성)
     //  태그는 완료(W·D 표시 0)라 다시 댈 이유가 없는데, 종전엔 Write Error 가 나서 규칙대로 다시 대면 `Not W and D` 거부음 + 세척관리
     //  "세척·소독 정보 없음" 이 몇 번을 대도 반복됐다. 남은 칸은 다음 접촉이 지운다(게이트웨이가 먼저면 새 검사로 덮고, 세척기가 먼저면
@@ -51,6 +61,18 @@ void SerialProcessor::LoopProcess(LcdPrinter &printer)
 
     complete_delay();
     util_buzzer(150);   // 덤프 완료음 — 형제 성공음(50×1)과 펄스가 다르다(1.0 승계 · 13차 HH2 P3-3 · 잠금 t_hh2lock L5)
+}
+
+void SerialProcessor::ReportMissedComplete(bool quiet)
+{
+    if (mMissScope < 0) return;
+    if (millis() - mMissMs >= kMissKeepMs) { mMissScope = -1; return; }
+    if (!quiet || mMissSent) return;
+    // PC 와의 약속 — 글자를 바꾸면 안 된다. 델파이·올눈·옛 세척관리는 모르는 줄이라 무시한다(':' 와 머리 "SD " 는 델파이가 따로 가른다).
+    char line[28];
+    snprintf_P(line, sizeof(line), PSTR("Not Complete Write %04d"), mMissScope);
+    Serial.println(line);
+    mMissSent = true;
 }
 
 bool SerialProcessor::clear_gateway_and_subject()
@@ -119,6 +141,7 @@ SerialProcessor::ProcessKind SerialProcessor::GetProcessKind(
 
 void SerialProcessor::NewTag(DefaultRtc &rtc, LcdPrinter &printer)
 {
+    mMissScope = -1;   // 발급은 공정 칸을 0 으로 만든다 — 새 태그를 '완료된 태그' 로 받지 않게(legacy_create_tag 와 같다)
     const unsigned long timeout = millis();
     unsigned long interval = timeout;
     bool isHandled = false;
@@ -522,6 +545,7 @@ bool SerialProcessor::legacy_loop_process(LcdPrinter &printer)
 
 void SerialProcessor::legacy_create_tag(const char *buffer, LcdPrinter &printer)
 {
+    mMissScope = -1;   // NewTag 와 같다
     // cachedTag, cachedTagSerial 초기화.
     mCachedTag.Number = 0;
     memset(mCachedTag.ID, 0, sizeof(mCachedTag.ID));

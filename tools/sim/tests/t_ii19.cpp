@@ -129,7 +129,8 @@ int main()
     // 커밋 **쓰기 직후 확인 읽기**에서 끊긴 한 자리는 커밋이 닿았어도 리더가 알 수 없어 Write Error 가 남는다(재읽기도 실패 · 17차 판정).
     CHECK(cWerr <= 1 && cDone == nC - cWerr,
           "②(17차) 커밋 뒤 소거 중 **이탈**은 Write Error 가 아니라 완료음(커밋 확인 절단 1자리만 예외) — PC 는 저장했고 태그는 완료");
-    CHECK(cNotWD == nC, "②b 사실: 그래도 다시 대면 Not W and D(완료된 스코프 · 거부가 맞다)");
+    // 확인 절단 1자리는 12-24 부터 다시 대면 완료로 받는다(t_misscomplete D1).
+    CHECK(cNotWD == nC - cWerr, "②b 사실: 완료음이 난 태그를 다시 대면 Not W and D(완료된 스코프 · 거부가 맞다) — Write Error 였던 확인 절단 1자리만 완료로 받는다");
 
     // ── 안전망: 커밋 뒤 절단점 **전부**에서, 남은 칸이 다음 접촉으로 사라진다 — 세척기 직행 / 게이트웨이(새 환자) 먼저 ──
     uint8_t washLeft = 0, gwOld = 0, pts = 0;

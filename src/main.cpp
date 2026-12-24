@@ -393,6 +393,9 @@ void loop()
         if (!readerAlive) sReaderDeadReportMs = millis();
         rfid.ReportVersionToSerial(readerVersion);
     }
+#ifndef READER_MODE
+    serialProcessor.ReportMissedComplete(quiet);   // 서버: 완료 표시를 못 쓴 스코프를 같은 조건(접촉 뒤 700ms)으로 알린다
+#endif
 
 #ifdef READER_MODE
     // [5차 판정 · 재론 금지] READER_MODE 는 출하 env 에 없고 지금은 컴파일되지 않는다(ReaderUserInterface 에 InfoReader/InfoRow1 없음).
